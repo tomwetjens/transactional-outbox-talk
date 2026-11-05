@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Transactional outbox, step by step</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- shortcut: fonts load from Google; offline the page falls back to system fonts. Self-host the woff2 files if the venue has no network. -->
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: oklch(0.16 0.012 255);
+  --surface: oklch(0.205 0.014 255);
+  --surface-2: oklch(0.235 0.016 255);
+  --chip: oklch(0.28 0.018 255);
+  --line: oklch(0.42 0.02 255);
+  --ink: oklch(0.95 0.008 255);
+  --ink-2: oklch(0.76 0.02 255);
+  --flow: oklch(0.82 0.13 195);
+  --bad: oklch(0.70 0.19 25);
+  --new: oklch(0.85 0.13 80);
+  --sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --mono: 'IBM Plex Mono', ui-monospace, monospace;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+}
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--ink); font-family: var(--sans); }
+body {
+  display: grid; grid-template-rows: auto 1fr auto; height: 100vh; overflow: hidden;
+  padding: clamp(20px, 4vh, 48px) clamp(24px, 4vw, 72px) clamp(14px, 2.4vh, 28px);
+}
+::selection { background: color-mix(in oklch, var(--flow) 35%, transparent); color: var(--ink); }
+
+header { display: flex; align-items: flex-start; justify-content: space-between; gap: 40px; min-height: 8.5em; }
+h1 { font-size: clamp(28px, 3.3vw, 54px); font-weight: 600; letter-spacing: -0.025em; line-height: 1.06; text-wrap: balance; }
+#caption { margin-top: 0.7em; font-size: clamp(16px, 1.35vw, 23px); line-height: 1.45; color: var(--ink-2); max-width: 68ch; text-wrap: pretty; }
+.verdict {
+  flex: none; display: inline-flex; align-items: center; gap: 0.6em; margin-top: 0.4em;
+  padding: 0.55em 1em; border-radius: 999px; font: 500 clamp(14px, 1.1vw, 18px) var(--mono);
+  border: 1.5px solid currentColor; white-space: nowrap;
+}
+.verdict::before { content: ''; width: 0.6em; height: 0.6em; border-radius: 50%; background: currentColor; }
+.verdict.ok { color: var(--flow); background: color-mix(in oklch, var(--flow) 10%, transparent); }
+.verdict.bad { color: var(--bad); background: color-mix(in oklch, var(--bad) 12%, transparent); }
+.in { animation: in 0.6s var(--ease); }
+@keyframes in { from { opacity: 0.15; transform: translateY(8px); } }
+
+svg#stage { width: 100%; height: 100%; display: block; min-height: 0; }
+.edge { fill: none; stroke: var(--line); stroke-width: 2; transition: stroke 0.4s; }
+.edge.bad { stroke: var(--bad); stroke-dasharray: 7 7; }
+
+.node .shape { fill: var(--surface); stroke: var(--line); stroke-width: 1.5; transition: fill 0.4s, stroke 0.4s; }
+.node.frame .shape { fill: none; stroke-dasharray: 6 7; }
+.node.ext .shape { fill: var(--surface-2); }
+.node.chip .shape { fill: var(--chip); stroke: none; }
+.node .rim { fill: none; stroke: var(--line); stroke-width: 1.5; transition: stroke 0.4s; }
+.t1 { font-family: var(--sans); font-size: 22px; font-weight: 600; fill: var(--ink); transition: fill 0.4s; }
+.t2 { font-family: var(--mono); font-size: 15px; fill: var(--ink-2); transition: fill 0.4s; }
+.frame .t1 { font-size: 16px; font-weight: 500; fill: var(--ink-2); }
+.chip .t1, .badge .t1 { font-family: var(--mono); font-size: 14px; font-weight: 500; }
+
+.tone-new .shape, .tone-new .rim { stroke: var(--new); stroke-width: 2; }
+.chip.tone-new .shape { fill: color-mix(in oklch, var(--new) 16%, var(--surface)); stroke: var(--new); stroke-width: 1.5; }
+.chip.tone-new .t1 { fill: var(--new); }
+.tone-down .shape, .tone-down .rim { stroke: var(--bad); stroke-dasharray: 5 5; fill: var(--bg); }
+.tone-down .t1 { fill: var(--ink-2); }
+.tone-down .t2 { fill: var(--bad); }
+.tone-bad .shape { stroke: var(--bad); stroke-width: 2; fill: color-mix(in oklch, var(--bad) 14%, var(--surface)); }
+.chip.tone-bad .t1 { fill: var(--bad); }
+
+.badge .shape { stroke-width: 1.5; }
+.badge.tone-ok .shape { fill: color-mix(in oklch, var(--flow) 12%, var(--bg)); stroke: color-mix(in oklch, var(--flow) 55%, transparent); }
+.badge.tone-bad .shape { fill: color-mix(in oklch, var(--bad) 14%, var(--bg)); stroke: color-mix(in oklch, var(--bad) 60%, transparent); }
+.badge.tone-new .shape { fill: color-mix(in oklch, var(--new) 12%, var(--bg)); stroke: color-mix(in oklch, var(--new) 55%, transparent); }
+.badge circle { fill: var(--ink-2); }
+.badge.tone-ok circle { fill: var(--flow); }
+.badge.tone-bad circle { fill: var(--bad); }
+.badge.tone-new circle { fill: var(--new); }
+
+.log rect { fill: var(--chip); }
+.log text { font-family: var(--mono); font-size: 14px; fill: var(--ink); }
+.log .num { fill: var(--ink-2); }
+.log .bad rect { fill: color-mix(in oklch, var(--bad) 18%, var(--surface)); stroke: var(--bad); stroke-width: 1.5; }
+
+.pk circle { fill: var(--flow); }
+.pk text { font-family: var(--mono); font-size: 14px; font-weight: 500; fill: var(--flow); text-anchor: middle;
+           paint-order: stroke; stroke: var(--bg); stroke-width: 6px; stroke-linejoin: round; }
+.pk.bad circle { fill: var(--bad); }
+.pk.bad text { fill: var(--bad); }
+.pk .x { stroke: var(--bad); stroke-width: 4; stroke-linecap: round; }
+
+nav { display: flex; align-items: center; justify-content: space-between; gap: 24px; padding-top: 10px; }
+.steps { display: flex; gap: clamp(16px, 2.6vw, 44px); list-style: none; padding: 0; }
+.steps li { display: flex; align-items: center; gap: 10px; color: var(--ink-2); font-size: clamp(13px, 1vw, 16px); transition: color 0.3s; }
+.steps li.current { color: var(--ink); }
+.steps .n { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.steps button {
+  width: 22px; height: 22px; padding: 0; border: 0; background: none; cursor: pointer; display: grid; place-items: center; border-radius: 6px;
+}
+.steps button::after { content: ''; width: 9px; height: 9px; border-radius: 50%; border: 1.5px solid var(--line); transition: background 0.3s, border-color 0.3s; }
+.steps button:hover::after { border-color: var(--ink-2); }
+.steps button[aria-current="step"]::after { background: var(--ink); border-color: var(--ink); }
+.steps button:focus-visible { outline: 2px solid var(--flow); outline-offset: 2px; }
+.hint { font: 13px var(--mono); color: var(--ink-2); white-space: nowrap; }
+kbd { font: inherit; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <div id="text">
+    <h1 id="title"></h1>
+    <p id="caption"></p>
+  </div>
+  <div id="verdict" class="verdict" role="status"></div>
+</header>
+
+<svg id="stage" viewBox="0 0 1600 760" preserveAspectRatio="xMidYMid meet" role="img" aria-labelledby="title caption">
+  <defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,1 L9,5 L0,9 Z" fill="oklch(0.42 0.02 255)"/>
+    </marker>
+    <marker id="arr-bad" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="11" markerHeight="11" markerUnits="userSpaceOnUse" orient="auto">
+      <path d="M0,1 L9,5 L0,9 Z" fill="oklch(0.70 0.19 25)"/>
+    </marker>
+  </defs>
+  <g id="edges"></g>
+  <g id="nodes"></g>
+  <g id="packets"></g>
+</svg>
+
+<nav aria-label="Steps">
+  <ol class="steps" id="steps"></ol>
+  <span class="hint"><kbd>←</kbd> <kbd>→</kbd> step &nbsp; <kbd>R</kbd> replay</span>
+</nav>
+
+<script>
+const NS = 'http://www.w3.org/2000/svg';
+const el = (tag, attrs = {}, parent) => {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (parent) parent.appendChild(e);
+  return e;
+};
+const clamp = v => Math.max(0, Math.min(1, v));
+const ease = t => t === 1 ? 1 : 1 - Math.pow(2, -10 * t);
+const lerp = (a, b, t) => a + (b - a) * t;
+
+/* ---------- system ---------- */
+const BASE = {
+  svc:       { kind: 'frame', x: 230,  y: 200, w: 760, h: 240, title: 'Order Service' },
+  client:    { kind: 'ext',   x: 40,   y: 310, w: 150, h: 110, title: 'Customer', sub: 'POST /orders' },
+  tx:        { kind: 'block', x: 270,  y: 260, w: 300, h: 140, title: 'placeOrder()', sub: '@Transactional' },
+  relay:     { kind: 'block', x: 640,  y: 260, w: 300, h: 140, title: 'Outbox relay', sub: '' },
+  txChip:    { kind: 'chip',  x: 290,  y: 346, w: 260, h: 34 },
+  relayChip: { kind: 'chip',  x: 660,  y: 346, w: 260, h: 34 },
+  db:        { kind: 'db',    x: 330,  y: 520, w: 560, h: 180, title: 'Database' },
+  tOrders:   { kind: 'chip',  x: 370,  y: 630, w: 200, h: 36, title: 'orders' },
+  tOutbox:   { kind: 'chip',  x: 600,  y: 630, w: 250, h: 36, title: 'outbox' },
+  kafka:     { kind: 'ext',   x: 1090, y: 250, w: 260, h: 230, title: 'Kafka', sub: 'topic: orders' },
+  registry:  { kind: 'ext',   x: 1090, y: 30,  w: 260, h: 96,  title: 'Schema Registry', sub: 'schema IDs' },
+  consumer:  { kind: 'ext',   x: 1430, y: 310, w: 140, h: 110, title: 'Invoicing', sub: 'consumer' },
+  bClient:   { kind: 'badge', x: 115,  y: 438, align: 'middle' },
+  bDb:       { kind: 'badge', x: 910,  y: 566 },
+  bRelay:    { kind: 'badge', x: 910,  y: 616 },
+  bConsumer: { kind: 'badge', x: 1570, y: 496, align: 'end' },
+};
+const EDGES = {
+  cTx:   [['client', 'r'],      ['tx', 'l']],
+  txDb:  [['tx', 'b'],          ['db', 't', 0.3]],
+  txK:   [['tx', 'r'],          ['kafka', 'l', 0.3]],
+  dbR:   [['db', 't', 0.75],    ['relay', 'b']],
+  rK:    [['relay', 'r'],       ['kafka', 'l', 0.3]],
+  kC:    [['kafka', 'r', 0.3],  ['consumer', 'l']],
+  txReg: [['tx', 't'],          ['registry', 'l']],
+  rReg:  [['relay', 't'],       ['registry', 'l']],
+};
+
+/* ---------- story ---------- */
+const ok = 'ok', bad = 'bad', neu = 'new', down = 'down';
+const EV1 = 'OrderCreated', EV2 = 'OrderPaid', EV3 = 'OrderShipped';
+const pk = (e, at, d, label, o = {}) => ({ e, at, d, label, ...o });
+const created = { text: '201 Created', tone: ok, reveal: 1 };
+
+const S1 = { svc: {}, client: {}, db: {}, tOrders: {}, kafka: {}, consumer: {},
+  tx: { w: 670, title: 'placeOrder()', sub: 'save order, then publish event' },
+  relay: { x: 270, w: 670, o: 0 } };   // hidden inside tx, so step 2 can split it out
+const S2 = { svc: {}, client: {}, db: {}, tOrders: {}, kafka: {}, consumer: {}, tx: {},
+  relay: { sub: 'Spring Modulith' }, tOutbox: { title: 'event_publication' } };
+const S3 = { svc: {}, client: {}, db: {}, tOrders: {}, kafka: {}, consumer: {}, tx: {}, registry: {},
+  txChip: { title: 'KafkaAvroSerializer' }, relay: { sub: 'Namastack Outbox' }, tOutbox: {} };
+const S4 = { ...S3,
+  txChip: { title: 'Avro + embedded schema' }, relayChip: { title: 'deserialize, KafkaTemplate' } };
+
+const STEPS = ['Dual write', 'Spring Modulith outbox', 'Namastack Outbox', 'Embedded schema'];
+const STATES = [
+  { step: 1, title: 'Dual write',
+    caption: 'One method saves the order and then publishes the event. Two systems, two writes, no shared transaction.',
+    verdict: [ok, 'Works while everything is up'],
+    nodes: { ...S1, bDb: { text: 'order 42 committed', tone: ok, reveal: 1 }, bConsumer: { text: 'invoice sent', tone: ok, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, txK: 0, kC: 0 },
+    story: [pk('cTx', 0, 700, 'order 42'), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
+            pk('txK', 1400, 800, EV1, { log: [EV1, ok] }), pk('kC', 2300, 600, EV1, { reveal: ['bConsumer'] })] },
+
+  { step: 1, title: 'Dual write, Kafka down',
+    caption: 'The order is committed, but the event is lost. The reverse happens too: event published, then the commit fails.',
+    verdict: [bad, 'Database and Kafka disagree'],
+    nodes: { ...S1, kafka: { tone: down, sub: 'unavailable' },
+             bDb: { text: 'order 42 committed', tone: ok, reveal: 1 }, bConsumer: { text: 'never hears of it', tone: bad, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, txK: bad, kC: 0 },
+    story: [pk('cTx', 0, 700, 'order 42'), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
+            pk('txK', 1400, 800, EV1, { stop: 0.55, tone: bad, reveal: ['bConsumer'] })] },
+
+  { step: 2, title: 'Spring Modulith outbox, Kafka outage',
+    caption: 'The order and its event are written in one local transaction. The relay keeps retrying from the outbox, and once Kafka is back the event goes out.',
+    verdict: [ok, 'A Kafka outage delays events, never loses them'],
+    nodes: { ...S2, relay: { sub: 'Spring Modulith', tone: neu }, tOutbox: { title: 'event_publication', tone: neu },
+             kafka: { tone: down, sub: 'unavailable', toneAfter: 'up', subAfter: 'topic: orders' }, bClient: created,
+             bDb: { text: 'order + event, one commit', tone: ok, reveal: 1 },
+             bRelay: { text: 'event waits in outbox, retrying', tone: neu, reveal: 1, textAfter: 'delivered on try 4', toneAfter: ok },
+             bConsumer: { text: 'invoice sent, a bit later', tone: ok, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, dbR: 0, rK: bad, kC: 0 },
+    story: [pk('cTx', 0, 700, 'order 42'), pk('txDb', 700, 600, 'order + event', { reveal: ['bDb', 'bClient'] }),
+            pk('dbR', 1500, 600, EV1),
+            pk('rK', 2100, 600, 'try 1', { stop: 0.55, tone: bad, reveal: ['bRelay'] }),
+            pk('rK', 2900, 600, 'try 2', { stop: 0.55, tone: bad }),
+            pk('rK', 3900, 600, 'try 3', { stop: 0.55, tone: bad }),
+            { at: 4700, d: 1, reveal: ['kafka!', 'e:rK'] },   // Kafka comes back
+            pk('rK', 5300, 700, 'try 4', { log: [EV1, ok], reveal: ['bRelay!'] }),
+            pk('kC', 6100, 600, EV1, { reveal: ['bConsumer'] })] },
+
+  { step: 2, title: 'Kafka recovers, order breaks',
+    caption: 'Spring Modulith republishes pending events without per-key ordering. A retry overtakes, so Invoicing sees the payment before the order.',
+    verdict: [bad, 'Per-key order is lost'],
+    nodes: { ...S2, bConsumer: { text: 'paid before created?', tone: bad, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, dbR: 0, rK: 0, kC: 0 },
+    story: [pk('dbR', 0, 600, '3 pending'),
+            pk('rK', 700, 1700, EV1, { below: 1, tone: bad, log: [EV1, bad] }),
+            pk('rK', 850, 700, EV2, { tone: bad, log: [EV2, bad] }),
+            pk('rK', 1900, 700, EV3, { log: [EV3, ok] }),
+            pk('kC', 2700, 600, EV2, { tone: bad, reveal: ['bConsumer'] })] },
+
+  { step: 3, title: 'Namastack Outbox',
+    caption: 'Namastack publishes per key, in order. The event is mapped and Avro-serialized inside the transaction, ready to send.',
+    verdict: [ok, 'Per-key order guaranteed'],
+    nodes: { ...S3, relay: { sub: 'Namastack Outbox', tone: neu }, txChip: { title: 'KafkaAvroSerializer', tone: neu }, registry: { tone: neu },
+             bClient: created, bDb: { text: 'order + Avro bytes', tone: ok, reveal: 1 }, bConsumer: { text: 'in order', tone: ok, reveal: 1 } },
+    edges: { cTx: 0, txReg: 0, txDb: 0, dbR: 0, rK: 0, kC: 0 },
+    story: [pk('cTx', 0, 600, 'order 42'), pk('txReg', 600, 600, 'schema?'), pk('txReg', 1200, 500, 'id 7', { rev: 1 }),
+            pk('txDb', 1700, 500, 'INSERT', { reveal: ['bDb', 'bClient'] }), pk('dbR', 2200, 500, '3 pending'),
+            pk('rK', 2700, 500, EV1, { log: [EV1, ok] }), pk('rK', 3200, 500, EV2, { log: [EV2, ok] }),
+            pk('rK', 3700, 500, EV3, { log: [EV3, ok] }), pk('kC', 4300, 500, EV1, { reveal: ['bConsumer'] })] },
+
+  { step: 3, title: 'Schema Registry down',
+    caption: 'KafkaAvroSerializer asks the registry for a schema ID while serializing, inside the transaction. No registry means no order.',
+    verdict: [bad, 'A registry outage blocks business transactions'],
+    nodes: { ...S3, tx: { toneAfter: bad }, txChip: { title: 'KafkaAvroSerializer', toneAfter: bad }, registry: { tone: down, sub: 'unavailable' },
+             bClient: { text: '500 order rejected', tone: bad, reveal: 1 }, bDb: { text: 'rolled back', tone: bad, reveal: 1 } },
+    edges: { cTx: 0, txReg: bad, txDb: 0, dbR: 0, rK: 0, kC: 0 },
+    story: [pk('cTx', 0, 600, 'order 42'),
+            pk('txReg', 600, 800, 'schema?', { stop: 0.55, tone: bad, reveal: ['tx!', 'txChip!', 'bDb', 'bClient'] })] },
+
+  { step: 4, title: 'Embedded schema, registry down',
+    caption: 'The transaction writes plain Avro with the schema embedded, so there is no registry call. Only the relay needs the registry, and it waits.',
+    verdict: [ok, 'Orders succeed while the registry is down'],
+    nodes: { ...S4, txChip: { title: 'Avro + embedded schema', tone: neu }, relayChip: { title: 'deserialize, KafkaTemplate', tone: neu },
+             registry: { tone: down, sub: 'unavailable' }, bClient: created,
+             bDb: { text: 'order + Avro bytes', tone: ok, reveal: 1 }, bRelay: { text: 'waits for the registry', tone: neu, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, dbR: 0, rReg: bad, rK: 0, kC: 0 },
+    story: [pk('cTx', 0, 600, 'order 42'), pk('txDb', 600, 600, 'INSERT', { reveal: ['bDb', 'bClient'] }),
+            pk('dbR', 1300, 500, EV1), pk('rReg', 1800, 800, 'schema?', { stop: 0.55, tone: bad, reveal: ['bRelay'] })] },
+
+  { step: 4, title: 'Registry back, events flow in order',
+    caption: 'The relay deserializes and hands the record to KafkaTemplate, which writes Confluent wire format with a schema ID. Consumers see no change.',
+    verdict: [ok, 'Resilient to Kafka and registry outages'],
+    nodes: { ...S4, bConsumer: { text: 'in order', tone: ok, reveal: 1 } },
+    edges: { cTx: 0, txDb: 0, dbR: 0, rReg: 0, rK: 0, kC: 0 },
+    story: [pk('dbR', 0, 500, '3 pending'), pk('rReg', 500, 500, 'schema?'), pk('rReg', 1000, 400, 'id 7', { rev: 1 }),
+            pk('rK', 1500, 500, 'id 7 · ' + EV1, { log: [EV1, ok] }), pk('rK', 2000, 500, EV2, { log: [EV2, ok] }),
+            pk('rK', 2500, 500, EV3, { log: [EV3, ok] }), pk('kC', 3100, 500, EV1, { reveal: ['bConsumer'] })] },
+];
+
+/* ---------- runtime ---------- */
+const gE = document.getElementById('edges'), gN = document.getElementById('nodes'), gP = document.getElementById('packets');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const T = reduced ? 0 : 900;
+const R = {}, E = {};
+let cur = -1, t0 = 0, packets = [], log = [], revealed = {};
+
+for (const [id, b] of Object.entries(BASE)) {
+  const n = R[id] = { id, b, kind: b.kind, cur: { x: b.x, y: b.y, w: b.w || 0, h: b.h || 0, o: 0 }, props: {} };
+  n.g = el('g', { class: 'node ' + b.kind }, gN);
+  if (b.kind === 'db') { n.shape = el('path', { class: 'shape' }, n.g); n.rim = el('path', { class: 'rim' }, n.g); }
+  else n.shape = el('rect', { class: 'shape', rx: { chip: 6, badge: 18 }[b.kind] ?? 12 }, n.g);
+  if (b.kind === 'badge') { el('circle', { r: 5, cx: 19, cy: 18 }, n.g); n.shape.setAttribute('height', 36); }
+  const pos = { frame: [20, 32], block: [24, 46], ext: [22, 44], db: [24, 86], chip: [14, 23], badge: [34, 23] }[b.kind];
+  n.t1 = el('text', { class: 't1', x: pos[0], y: pos[1] }, n.g);
+  n.t2 = el('text', { class: 't2', x: pos[0], y: pos[1] + 28 }, n.g);
+  if (id === 'kafka') n.logG = el('g', { class: 'log' }, n.g);
+}
+for (const id in EDGES) E[id] = { path: el('path', { class: 'edge', 'marker-end': 'url(#arr)', opacity: 0 }, gE), o: 0, from: 0, to: 0 };
+
+function anchor([id, side, f = 0.5]) {
+  const { x, y, w, h } = R[id].cur;
+  return { l: [x, y + h * f, -1, 0], r: [x + w, y + h * f, 1, 0], t: [x + w * f, y, 0, -1], b: [x + w * f, y + h, 0, 1] }[side];
+}
+function edgePath([a, b]) {
+  const [x1, y1, nx1, ny1] = anchor(a), [x2, y2, nx2, ny2] = anchor(b);
+  const k = Math.min(200, Math.max(40, Math.hypot(x2 - x1, y2 - y1) * 0.4));
+  return `M${x1},${y1} C${x1 + nx1 * k},${y1 + ny1 * k} ${x2 + nx2 * k},${y2 + ny2 * k} ${x2},${y2}`;
+}
+function dbPath(w, h, e = 22) {
+  return { body: `M0,${e} A${w / 2},${e} 0 0 1 ${w},${e} V${h - e} A${w / 2},${e} 0 0 1 0,${h - e} Z`,
+           rim: `M0,${e} A${w / 2},${e} 0 0 0 ${w},${e}` };
+}
+
+function renderLog() {
+  const g = R.kafka.logG; g.textContent = '';
+  log.forEach(([text, tone], i) => {
+    const row = el('g', { class: tone, transform: `translate(20, ${86 + i * 44})` }, g);
+    el('rect', { width: 220, height: 34, rx: 6 }, row);
+    el('text', { class: 'num', x: 12, y: 22 }, row).textContent = i;
+    el('text', { x: 36, y: 22 }, row).textContent = text;
+  });
+}
+
+function go(i, replay = false) {
+  i = Math.max(0, Math.min(STATES.length - 1, i));
+  if (i === cur && !replay) return;
+  const s = STATES[i], now = performance.now();
+  if (i !== cur) {
+    for (const id in R) {
+      const n = R[id], ov = s.nodes[id];
+      n.from = { ...n.cur };
+      if (ov) {
+        const g = { ...n.b, ...ov };
+        n.to = { x: g.x, y: g.y, w: g.w || 0, h: g.h || 0, o: ov.o ?? 1 };
+        n.props = ov;
+        n.t1.textContent = g.text ?? g.title ?? '';
+        n.t2.textContent = g.sub ?? '';
+      } else n.to = { ...n.cur, o: 0 };
+    }
+    for (const id in E) {
+      const e = E[id];
+      e.from = e.o; e.to = id in s.edges ? 1 : 0;
+    }
+    for (const [elId, text] of [['title', s.title], ['caption', s.caption], ['verdict', s.verdict[1]]]) {
+      const node = document.getElementById(elId);
+      node.textContent = text; node.classList.remove('in'); void node.offsetWidth; node.classList.add('in');
+    }
+    document.getElementById('verdict').className = 'verdict in ' + s.verdict[0];
+    t0 = now;
+  } else t0 = now - T;   // replay: skip the layout transition, rerun the story
+  cur = i;
+  history.replaceState(null, '', '#' + (i + 1));
+  revealed = {}; log = []; renderLog();
+  gP.textContent = '';
+  packets = [...s.story].sort((a, b) => a.at + a.d - b.at - b.d).map(p => {   // arrival order drives the Kafka log
+    const g = el('g', { class: 'pk' + (p.tone === bad ? ' bad' : ''), opacity: 0 }, gP);
+    const dot = el('circle', { r: 8 }, g);
+    const label = el('text', { y: p.below ? 30 : -16 }, g); label.textContent = p.label;
+    const x = el('g', { opacity: 0 }, g);
+    el('line', { class: 'x', x1: -9, y1: -9, x2: 9, y2: 9 }, x); el('line', { class: 'x', x1: 9, y1: -9, x2: -9, y2: 9 }, x);
+    return { ...p, g, dot, label, x, done: false, doneAt: 0 };
+  });
+  document.querySelectorAll('.steps button').forEach((b, j) => b.setAttribute('aria-current', j === i ? 'step' : 'false'));
+  document.querySelectorAll('.steps li').forEach((li, j) => li.classList.toggle('current', j + 1 === s.step));
+}
+
+function frame(now) {
+  const p = T ? ease(clamp((now - t0) / T)) : 1;
+  const st = reduced ? 1e9 : now - t0 - T;
+  const fade = id => revealed[id] == null ? 0 : reduced ? 1 : ease(clamp((now - revealed[id]) / 350));
+
+  for (const id in E) { const e = E[id]; e.o = lerp(e.from, e.to, p); }
+
+  for (const id in R) {
+    const n = R[id], c = n.cur;
+    for (const k of ['x', 'y', 'w', 'h', 'o']) c[k] = lerp(n.from[k], n.to[k], p);
+    let o = c.o, tone = n.props.tone || '';
+    if (n.props.reveal) o *= fade(id);
+    const after = revealed[id + '!'] != null, pr = { ...n.b, ...n.props };
+    if (after && pr.toneAfter) tone = pr.toneAfter;
+    const t1 = (after && pr.textAfter) || pr.text || pr.title || '', t2 = (after && pr.subAfter) || pr.sub || '';
+    if (n.t1.textContent !== t1) n.t1.textContent = t1;
+    if (n.t2.textContent !== t2) n.t2.textContent = t2;
+    if (n.tone !== tone) { n.g.classList.remove('tone-' + n.tone); if (tone) n.g.classList.add('tone-' + tone); n.tone = tone; }
+    if (n.kind === 'badge') {
+      const w = n.t1.getComputedTextLength() + 50;
+      n.shape.setAttribute('width', w);
+      const dx = { end: w, middle: w / 2 }[n.b.align] || 0;
+      n.g.setAttribute('transform', `translate(${c.x - dx},${c.y})`);
+    } else {
+      n.g.setAttribute('transform', `translate(${c.x},${c.y})`);
+      if (n.kind === 'db') { const d = dbPath(c.w, c.h); n.shape.setAttribute('d', d.body); n.rim.setAttribute('d', d.rim); }
+      else { n.shape.setAttribute('width', c.w); n.shape.setAttribute('height', c.h); }
+    }
+    n.g.setAttribute('opacity', o.toFixed(3));
+  }
+
+  for (const id in E) {
+    const e = E[id], isBad = STATES[cur].edges[id] === bad && revealed['e:' + id] == null;
+    if (e.bad !== isBad) { e.bad = isBad; e.path.classList.toggle('bad', isBad); e.path.setAttribute('marker-end', isBad ? 'url(#arr-bad)' : 'url(#arr)'); }
+    e.path.setAttribute('d', edgePath(EDGES[id])); e.path.setAttribute('opacity', e.o.toFixed(3));
+  }
+
+  for (const k of packets) {
+    if (!k.e) { if (st >= k.at + k.d && !k.done) { k.done = true; (k.reveal || []).forEach(id => revealed[id] = now); } continue; }
+    if (st < k.at) { k.g.setAttribute('opacity', 0); continue; }
+    const prog = clamp((st - k.at) / k.d), stop = k.stop ?? 1;
+    const path = E[k.e].path, L = path.getTotalLength();
+    const f = k.rev ? 1 - ease(prog) * stop : ease(prog) * stop;   // ease-out: packets decelerate into their target
+    const pt = path.getPointAtLength(f * L);
+    k.g.setAttribute('transform', `translate(${pt.x},${pt.y})`);
+    if (prog >= 1 && !k.done) {
+      k.done = true; k.doneAt = now;
+      (k.reveal || []).forEach(id => revealed[id] = now);
+      if (k.log) { log.push(k.log); renderLog(); }
+    }
+    let o = 1;
+    if (k.done && stop === 1) o = reduced ? 0 : 1 - clamp((now - k.doneAt) / 300);
+    if (k.done && stop < 1) {
+      k.x.setAttribute('opacity', revealed['e:' + k.e] != null ? 0.3 : 1); k.dot.setAttribute('opacity', 0);
+      k.label.setAttribute('opacity', reduced ? 1 : 1 - clamp((now - k.doneAt - 700) / 400));
+    }
+    k.g.setAttribute('opacity', o);
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ---------- nav ---------- */
+const ol = document.getElementById('steps');
+STEPS.forEach((name, si) => {
+  const item = document.createElement('li');
+  item.innerHTML = `<span class="n">${si + 1}</span><span>${name}</span>`;
+  STATES.forEach((s, i) => {
+    if (s.step !== si + 1) return;
+    const b = document.createElement('button');
+    b.setAttribute('aria-label', `${name}: ${s.title}`);
+    b.addEventListener('click', () => go(i));
+    item.appendChild(b);
+  });
+  ol.appendChild(item);
+});
+
+addEventListener('keydown', e => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const map = { ArrowRight: 1, PageDown: 1, ' ': 1, ArrowLeft: -1, PageUp: -1 };
+  if (e.key in map) { e.preventDefault(); go(cur + map[e.key]); }
+  else if (e.key === 'Home') go(0);
+  else if (e.key === 'End') go(STATES.length - 1);
+  else if (e.key === 'r' || e.key === 'R') go(cur, true);
+});
+
+go((parseInt(location.hash.slice(1), 10) || 1) - 1);
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
