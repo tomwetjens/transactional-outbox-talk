@@ -1,14 +1,17 @@
 POST http://localhost:8080/orders
 Content-Type: application/json
 
-{"shippingAddress": ""}
+{"shippingAddress": "Side St"}
+
+
+> {%client.global.set("order", response.headers.valueOf("Location")); %}
 
 ###
 
-PUT http://localhost:8080/orders/80176b67-205f-4ec4-a248-760008da2fd6/address
+PUT http://localhost:8080{{order}}/address
 Content-Type: application/json
 
-{"shippingAddress": "Van Asch van Wijckstraat 55, 3811 LP, Amersfoort, NL"}
+{"shippingAddress": "Main St"}
 
 
 
