@@ -8,7 +8,7 @@ services:
     ports:
       - '5432:5432'
   kafka:
-    image: 'apache/kafka-native:latest'
+    image: 'apache/kafka:latest'
     ports:
       - '9092:9092'
     environment:
@@ -57,7 +57,7 @@ services:
           connections:
             docker-kafka-server:
               properties:
-                bootstrap.servers: "kafka:9092"
+                bootstrap.servers: "kafka:29092"
               schema-registry:
                 url: "http://schema-registry:8081"
     restart: unless-stopped
