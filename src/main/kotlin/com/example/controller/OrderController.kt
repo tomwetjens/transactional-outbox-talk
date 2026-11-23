@@ -14,8 +14,8 @@ class OrderController(
 ) {
 
     @PostMapping
-    fun placeOrder(): ResponseEntity<Void> {
-        val order = Order()
+    fun placeOrder(@RequestBody request: PlaceOrderRequest): ResponseEntity<Void> {
+        val order = Order(shippingAddress = request.shippingAddress)
 
         orderService.placeOrder(order)
 
@@ -25,7 +25,7 @@ class OrderController(
     }
 
     @PutMapping("/{id}/address")
-    fun updateShippingAddress(@PathVariable id: UUID, @RequestBody shippingAddress: String) {
-        orderService.updateShippingAddress(id, shippingAddress)
+    fun updateShippingAddress(@PathVariable id: UUID, @RequestBody request: ShippingAddressRequest) {
+        orderService.updateShippingAddress(id, request.shippingAddress)
     }
 }

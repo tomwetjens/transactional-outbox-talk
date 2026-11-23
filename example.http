@@ -1,12 +1,14 @@
 POST http://localhost:8080/orders
+Content-Type: application/json
 
+{"shippingAddress": ""}
 
 ###
 
-PUT http://localhost:8080/orders/{id}/address
-Content-Type: text/plain
+PUT http://localhost:8080/orders/80176b67-205f-4ec4-a248-760008da2fd6/address
+Content-Type: application/json
 
-Van Asch van Wijckstraat 55, 3811 LP, Amersfoort, NL
+{"shippingAddress": "Van Asch van Wijckstraat 55, 3811 LP, Amersfoort, NL"}
 
 
 

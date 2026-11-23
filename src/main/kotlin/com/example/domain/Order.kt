@@ -16,5 +16,5 @@ class Order(
     @Enumerated(EnumType.STRING)
     var status: OrderStatus = OrderStatus.PLACED,
 
-    var shippingAddress: String? = null,
+    var shippingAddress: String = "",
 )
