@@ -149,8 +149,8 @@ const lerp = (a, b, t) => a + (b - a) * t;
 /* ---------- system ---------- */
 const BASE = {
   svc:       { kind: 'frame', x: 230,  y: 200, w: 760, h: 240, title: 'Order Service' },
-  client:    { kind: 'ext',   x: 40,   y: 310, w: 150, h: 110, title: 'Customer', sub: 'POST /orders' },
-  tx:        { kind: 'block', x: 270,  y: 260, w: 300, h: 140, title: 'placeOrder()', sub: '@Transactional' },
+  client:    { kind: 'ext',   x: 40,   y: 310, w: 150, h: 110, title: 'Customer', sub: 'web shop' },
+  tx:        { kind: 'block', x: 270,  y: 260, w: 300, h: 140, title: 'OrderService', sub: '@Transactional' },
   relay:     { kind: 'block', x: 640,  y: 260, w: 300, h: 140, title: 'Outbox relay', sub: '' },
   txChip:    { kind: 'chip',  x: 290,  y: 346, w: 260, h: 34 },
   relayChip: { kind: 'chip',  x: 660,  y: 346, w: 260, h: 34 },
@@ -178,9 +178,10 @@ const EDGES = {
 
 /* ---------- story ---------- */
 const ok = 'ok', bad = 'bad', neu = 'new', down = 'down';
-const EV1 = 'CREATED', EV2 = 'UPDATED', EV3 = 'DELETED';   // OrderKafkaEventType
-const DOMAIN_EV1 = 'OrderCreatedEvent';
-const UPD1 = 'Main St 1', UPD2 = 'Side St 2';   // two shippingAddress updates
+// The customer places an order, then changes the shipping address twice. Each becomes an OrderKafkaEvent keyed by order id.
+const EV1 = 'CREATED · Main St 1', EV2 = 'UPDATED · Side St 2', EV3 = 'UPDATED · Quay St 3';
+const PLACE = 'POST /orders';
+const moves = at => [pk('cTx', at, 600, 'PUT Side St 2'), pk('cTx', at + 300, 600, 'PUT Quay St 3', { below: 1 })];
 const pk = (e, at, d, label, o = {}) => ({ e, at, d, label, ...o });
 const created = { text: '200 OK', tone: ok, reveal: 1 };
 
@@ -197,20 +198,20 @@ const S4 = { ...S3,
 const STEPS = ['Dual write', 'Spring Modulith outbox', 'Namastack Outbox', 'Embedded schema'];
 const STATES = [
   { step: 1, title: 'Dual write',
-    caption: 'placeOrder() saves the order, then OrderEventProducer sends the event to Kafka. Two systems, two writes, no shared transaction.',
+    caption: 'A customer places an order. placeOrder() saves it, then OrderEventProducer sends OrderCreated to Kafka, and Invoicing sends the invoice. Two systems, two writes, no shared transaction.',
     verdict: [ok, 'Works while everything is up'],
-    nodes: { ...S1, bDb: { text: 'order committed', tone: ok, reveal: 1 }, bConsumer: { text: 'invoice sent', tone: ok, reveal: 1 } },
+    nodes: { ...S1, bDb: { text: 'order saved', tone: ok, reveal: 1 }, bConsumer: { text: 'invoice sent', tone: ok, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, txK: 0, kC: 0 },
-    story: [pk('cTx', 0, 700, 'Order'), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
+    story: [pk('cTx', 0, 700, PLACE), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
             pk('txK', 1400, 800, EV1, { log: [EV1, ok] }), pk('kC', 2300, 600, EV1, { reveal: ['bConsumer'] })] },
 
   { step: 1, title: 'Dual write, Kafka down',
-    caption: 'The order is committed, but the event is lost. The reverse happens too: event published, then the commit fails.',
+    caption: 'The order is saved, but the event is lost, so no invoice is ever sent. The reverse happens too: event published, then the commit fails.',
     verdict: [bad, 'Database and Kafka disagree'],
     nodes: { ...S1, kafka: { tone: down, sub: 'unavailable' },
-             bDb: { text: 'order committed', tone: ok, reveal: 1 }, bConsumer: { text: 'never hears of it', tone: bad, reveal: 1 } },
+             bDb: { text: 'order saved', tone: ok, reveal: 1 }, bConsumer: { text: 'no invoice', tone: bad, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, txK: bad, kC: 0 },
-    story: [pk('cTx', 0, 700, 'Order'), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
+    story: [pk('cTx', 0, 700, PLACE), pk('txDb', 700, 600, 'INSERT', { reveal: ['bDb'] }),
             pk('txK', 1400, 800, EV1, { stop: 0.55, tone: bad, reveal: ['bConsumer'] })] },
 
   { step: 2, title: 'Spring Modulith outbox, Kafka outage',
@@ -222,8 +223,8 @@ const STATES = [
              bRelay: { text: 'event waits in outbox, retrying', tone: neu, reveal: 1, textAfter: 'delivered on try 4', toneAfter: ok },
              bConsumer: { text: 'invoice sent, a bit later', tone: ok, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, dbR: 0, rK: bad, kC: 0 },
-    story: [pk('cTx', 0, 700, 'Order'), pk('txDb', 700, 600, 'order + event', { reveal: ['bDb', 'bClient'] }),
-            pk('dbR', 1500, 600, DOMAIN_EV1),
+    story: [pk('cTx', 0, 700, PLACE), pk('txDb', 700, 600, 'order + event', { reveal: ['bDb', 'bClient'] }),
+            pk('dbR', 1500, 600, 'OrderCreatedEvent'),
             pk('rK', 2100, 600, 'try 1', { stop: 0.55, tone: bad, reveal: ['bRelay'] }),
             pk('rK', 2900, 600, 'try 2', { stop: 0.55, tone: bad }),
             pk('rK', 3900, 600, 'try 3', { stop: 0.55, tone: bad }),
@@ -231,26 +232,29 @@ const STATES = [
             pk('rK', 5300, 700, 'try 4', { log: [EV1, ok], reveal: ['bRelay!'] }),
             pk('kC', 6100, 600, EV1, { reveal: ['bConsumer'] })] },
 
-  { step: 2, title: 'Kafka recovers, order breaks',
-    caption: 'Two address updates are pending. Spring Modulith republishes without per-key ordering, so the retry of Main St 1 arrives after Side St 2. Which one is the latest change?',
+  { step: 2, title: 'Kafka recovers, ordering breaks',
+    caption: 'During the outage the customer placed the order, then changed the address twice. Without per-key ordering, the retried Side St 2 lands last. Invoicing bills an outdated address.',
     verdict: [bad, 'Per-key order is lost'],
-    nodes: { ...S2, bConsumer: { text: 'which address is latest?', tone: bad, reveal: 1 } },
+    nodes: { ...S2, bConsumer: { text: 'invoice to Side St 2', tone: bad, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, dbR: 0, rK: 0, kC: 0 },
-    story: [pk('dbR', 0, 600, '2 pending'),
-            pk('rK', 700, 1700, UPD1, { below: 1, tone: bad, log: [UPD1, bad] }),   // first update, delayed by a retry
-            pk('rK', 850, 700, UPD2, { tone: bad, log: [UPD2, bad] }),              // second update overtakes it
-            pk('kC', 2700, 600, UPD1, { tone: bad, reveal: ['bConsumer'] })] },
+    story: [pk('dbR', 0, 600, '3 pending'),
+            pk('rK', 700, 600, EV1, { log: [EV1, ok] }),
+            pk('rK', 1400, 1700, EV2, { below: 1, tone: bad, log: [EV2, bad] }),   // first update, delayed by a retry
+            pk('rK', 1550, 700, EV3, { tone: bad, log: [EV3, bad] }),              // second update overtakes it
+            pk('kC', 3400, 600, EV2, { tone: bad, reveal: ['bConsumer'] })] },
 
   { step: 3, title: 'Namastack Outbox',
-    caption: 'Namastack publishes per key, in order. OrderCreatedEvent is mapped to OrderKafkaEvent and Avro-serialized inside the transaction.',
+    caption: 'Namastack publishes per key, in order. Both domain events are mapped to OrderKafkaEvent and Avro-serialized inside the transaction.',
     verdict: [ok, 'Per-key order guaranteed'],
     nodes: { ...S3, relay: { sub: 'Namastack Outbox', tone: neu }, txChip: { title: 'KafkaAvroSerializer', tone: neu }, registry: { tone: neu },
-             bClient: created, bDb: { text: 'order + Avro bytes', tone: ok, reveal: 1 }, bConsumer: { text: 'in order', tone: ok, reveal: 1 } },
+             bClient: created, bDb: { text: 'order + Avro bytes', tone: ok, reveal: 1 }, bConsumer: { text: 'invoice to Quay St 3', tone: ok, reveal: 1 } },
     edges: { cTx: 0, txReg: 0, txDb: 0, dbR: 0, rK: 0, kC: 0 },
-    story: [pk('cTx', 0, 600, 'Order'), pk('txReg', 600, 600, 'schema?'), pk('txReg', 1200, 500, 'id 7', { rev: 1 }),
-            pk('txDb', 1700, 500, 'INSERT', { reveal: ['bDb', 'bClient'] }), pk('dbR', 2200, 500, '3 pending'),
-            pk('rK', 2700, 500, EV1, { log: [EV1, ok] }), pk('rK', 3200, 500, EV2, { log: [EV2, ok] }),
-            pk('rK', 3700, 500, EV3, { log: [EV3, ok] }), pk('kC', 4300, 500, EV1, { reveal: ['bConsumer'] })] },
+    story: [pk('cTx', 0, 600, PLACE), pk('txReg', 600, 600, 'schema?'), pk('txReg', 1200, 500, 'id 7', { rev: 1 }),
+            pk('txDb', 1700, 500, 'INSERT', { reveal: ['bDb', 'bClient'] }),
+            ...moves(2200), pk('txDb', 3100, 500, '2× UPDATE'),   // schema ID is cached, no second lookup
+            pk('dbR', 3600, 500, '3 pending'),
+            pk('rK', 4100, 500, EV1, { log: [EV1, ok] }), pk('rK', 4600, 500, EV2, { log: [EV2, ok] }),
+            pk('rK', 5100, 500, EV3, { log: [EV3, ok] }), pk('kC', 5700, 500, '3 events', { reveal: ['bConsumer'] })] },
 
   { step: 3, title: 'Schema Registry down',
     caption: 'KafkaAvroSerializer asks the registry for a schema ID while serializing, inside the transaction. No registry means no order.',
@@ -258,27 +262,28 @@ const STATES = [
     nodes: { ...S3, tx: { toneAfter: bad }, txChip: { title: 'KafkaAvroSerializer', toneAfter: bad }, registry: { tone: down, sub: 'unavailable' },
              bClient: { text: '500 order rejected', tone: bad, reveal: 1 }, bDb: { text: 'rolled back', tone: bad, reveal: 1 } },
     edges: { cTx: 0, txReg: bad, txDb: 0, dbR: 0, rK: 0, kC: 0 },
-    story: [pk('cTx', 0, 600, 'Order'),
+    story: [pk('cTx', 0, 600, PLACE),
             pk('txReg', 600, 800, 'schema?', { stop: 0.55, tone: bad, reveal: ['tx!', 'txChip!', 'bDb', 'bClient'] })] },
 
   { step: 4, title: 'Embedded schema, registry down',
-    caption: 'The transaction writes plain Avro with the schema embedded, so there is no registry call. Only the relay needs the registry, and it waits.',
+    caption: 'The transaction writes plain Avro with the schema embedded, so there is no registry call. The order and both address changes commit. Only the relay needs the registry, and it waits.',
     verdict: [ok, 'Orders succeed while the registry is down'],
     nodes: { ...S4, txChip: { title: 'Avro + embedded schema', tone: neu }, relayChip: { title: 'deserialize, KafkaTemplate', tone: neu },
              registry: { tone: down, sub: 'unavailable' }, bClient: created,
              bDb: { text: 'order + Avro bytes', tone: ok, reveal: 1 }, bRelay: { text: 'waits for the registry', tone: neu, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, dbR: 0, rReg: bad, rK: 0, kC: 0 },
-    story: [pk('cTx', 0, 600, 'Order'), pk('txDb', 600, 600, 'INSERT', { reveal: ['bDb', 'bClient'] }),
-            pk('dbR', 1300, 500, DOMAIN_EV1), pk('rReg', 1800, 800, 'schema?', { stop: 0.55, tone: bad, reveal: ['bRelay'] })] },
+    story: [pk('cTx', 0, 600, PLACE), pk('txDb', 600, 600, 'INSERT', { reveal: ['bDb', 'bClient'] }),
+            ...moves(1300), pk('txDb', 2200, 500, '2× UPDATE'),
+            pk('dbR', 2800, 500, '3 pending'), pk('rReg', 3300, 800, 'schema?', { stop: 0.55, tone: bad, reveal: ['bRelay'] })] },
 
   { step: 4, title: 'Registry back, events flow in order',
     caption: 'The relay deserializes the OrderKafkaEvent and hands it to KafkaTemplate, which writes Confluent wire format with a schema ID. Consumers see no change.',
     verdict: [ok, 'Resilient to Kafka and registry outages'],
-    nodes: { ...S4, bConsumer: { text: 'in order', tone: ok, reveal: 1 } },
+    nodes: { ...S4, bConsumer: { text: 'invoice to Quay St 3', tone: ok, reveal: 1 } },
     edges: { cTx: 0, txDb: 0, dbR: 0, rReg: 0, rK: 0, kC: 0 },
     story: [pk('dbR', 0, 500, '3 pending'), pk('rReg', 500, 500, 'schema?'), pk('rReg', 1000, 400, 'id 7', { rev: 1 }),
-            pk('rK', 1500, 500, 'id 7 · ' + EV1, { log: [EV1, ok] }), pk('rK', 2000, 500, EV2, { log: [EV2, ok] }),
-            pk('rK', 2500, 500, EV3, { log: [EV3, ok] }), pk('kC', 3100, 500, EV1, { reveal: ['bConsumer'] })] },
+            pk('rK', 1500, 500, 'id 7 · CREATED', { log: [EV1, ok] }), pk('rK', 2000, 500, EV2, { log: [EV2, ok] }),
+            pk('rK', 2500, 500, EV3, { log: [EV3, ok] }), pk('kC', 3100, 500, '3 events', { reveal: ['bConsumer'] })] },
 ];
 
 /* ---------- runtime ---------- */
