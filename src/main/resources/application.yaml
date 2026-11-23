@@ -36,6 +36,5 @@ spring:
       ddl-auto: validate
   modulith:
     events:
-      jdbc:
-        schema-initialization:
-          enabled: true
+      externalization:
+        mode: outbox
