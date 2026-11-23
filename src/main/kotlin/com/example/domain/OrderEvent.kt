@@ -1,7 +1,14 @@
 package com.example.domain
 
-sealed class OrderEvent(val order: Order)
+import org.springframework.modulith.events.Externalized
 
-class OrderCreatedEvent(order: Order) : OrderEvent(order)
-class OrderUpdatedEvent(order: Order) : OrderEvent(order)
-class OrderDeletedEvent(order: Order) : OrderEvent(order)
+interface OrderEvent { val order: Order }
+
+@Externalized("orders_ext::#{order.id}")
+data class OrderCreatedEvent(override val order: Order) : OrderEvent
+
+@Externalized("orders_ext::#{order.id}")
+data class OrderUpdatedEvent(override val order: Order) : OrderEvent
+
+@Externalized("orders_ext::#{order.id}")
+data class OrderDeletedEvent(override val order: Order) : OrderEvent
