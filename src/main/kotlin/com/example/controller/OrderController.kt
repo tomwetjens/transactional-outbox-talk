@@ -2,7 +2,9 @@ package com.example.controller
 
 import com.example.domain.Order
 import com.example.domain.OrderService
+import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.*
+import java.net.URI
 import java.util.*
 
 @RestController
@@ -12,8 +14,14 @@ class OrderController(
 ) {
 
     @PostMapping
-    fun placeOrder() {
-        orderService.placeOrder(Order())
+    fun placeOrder(): ResponseEntity<Void> {
+        val order = Order()
+
+        orderService.placeOrder(order)
+
+        return ResponseEntity.ok()
+            .location(URI.create("/orders/${order.id}"))
+            .build()
     }
 
     @PutMapping("/{id}/address")

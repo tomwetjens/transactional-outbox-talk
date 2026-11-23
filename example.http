@@ -1,0 +1,13 @@
+POST http://localhost:8080/orders
+
+
+###
+
+PUT http://localhost:8080/orders/{id}/address
+Content-Type: text/plain
+
+Van Asch van Wijckstraat 55, 3811 LP, Amersfoort, NL
+
+
+
+###
