@@ -4,6 +4,8 @@
 
 2. Spring Modulith
 
+@ApplicationModuleListener
+
 3. Namastack Outbox
 
 4. Embedded Schema
