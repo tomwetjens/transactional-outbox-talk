@@ -20,7 +20,7 @@ class OrderEventProducer(
 
     private fun send(kafkaEvent: OrderKafkaEvent) {
         logger.info("Producing Kafka event: $kafkaEvent")
-        kafkaTemplate.send("orders", kafkaEvent)
+        kafkaTemplate.send("orders", kafkaEvent.orderId.toString(),kafkaEvent)
     }
 
     @TransactionalEventListener
