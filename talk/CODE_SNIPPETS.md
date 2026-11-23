@@ -6,6 +6,12 @@
 
 @ApplicationModuleListener
 
+
+@Externalized("orders:#{order.id}")
+
+we need mapping to Avro:
+ExternalizationConfiguration
+
 3. Namastack Outbox
 
 4. Embedded Schema
