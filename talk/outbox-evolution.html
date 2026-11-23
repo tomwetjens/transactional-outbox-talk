@@ -104,6 +104,29 @@ nav { display: flex; align-items: center; justify-content: space-between; gap: 2
 .steps button:focus-visible { outline: 2px solid var(--flow); outline-offset: 2px; }
 .hint { font: 13px var(--mono); color: var(--ink-2); white-space: nowrap; }
 kbd { font: inherit; padding: 1px 6px; border: 1px solid var(--line); border-radius: 4px; }
+
+.cover {
+  position: fixed; inset: 0; z-index: 1; display: none; background: var(--bg);
+  padding: clamp(32px, 7vh, 96px) clamp(32px, 7vw, 128px);
+  grid-template-rows: auto 1fr auto; gap: clamp(24px, 5vh, 64px);
+}
+.cover.show { display: grid; animation: in 0.6s var(--ease); }
+.cover h1 { font-size: clamp(36px, 4.6vw, 80px); max-width: 20ch; }
+.cover h1 span { display: block; color: var(--flow); }
+.cover .kicker { font: 500 clamp(13px, 1vw, 17px) var(--mono); color: var(--ink-2); letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 1.2em; }
+.people { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(24px, 4vw, 72px); align-self: center; }
+.person { display: grid; grid-template-columns: auto 1fr; gap: 0 1.2em; align-items: start; }
+.avatar { width: clamp(80px, 7.5vw, 132px); aspect-ratio: 1; border-radius: 50%; object-fit: cover; border: 2px solid var(--line); }
+.person h2 { font-size: clamp(20px, 1.8vw, 32px); font-weight: 600; }
+.person p, .org p { margin-top: 0.4em; font-size: clamp(15px, 1.2vw, 21px); line-height: 1.5; color: var(--ink-2); max-width: 46ch; }
+.todo { color: var(--new) !important; }
+.org { display: flex; align-items: center; gap: clamp(20px, 2.4vw, 40px); padding-top: clamp(16px, 3vh, 32px); border-top: 1px solid var(--chip); }
+.org img { flex: none; height: clamp(52px, 5.5vw, 88px); padding: 0.5em 0.9em; background: #fff; border-radius: 10px; }   /* dark-blue logo needs a light plate */
+.org p { margin: 0; }
+.links { list-style: none; padding: 0; display: grid; gap: 1em; align-self: center; font-size: clamp(18px, 1.6vw, 28px); }
+.links .label { display: block; font: 500 clamp(12px, 0.9vw, 15px) var(--mono); color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.08em; }
+.links a { color: var(--flow); text-decoration: none; font-family: var(--mono); }
+.links a:hover, .links a:focus-visible { text-decoration: underline; outline: none; }
 </style>
 </head>
 <body>
@@ -133,6 +156,43 @@ kbd { font: inherit; padding: 1px 6px; border: 1px solid var(--line); border-rad
   <ol class="steps" id="steps"></ol>
   <span class="hint"><kbd>←</kbd> <kbd>→</kbd> animate / step &nbsp; <kbd>R</kbd> replay</span>
 </nav>
+
+<section class="cover" id="intro" aria-label="Intro">
+  <div>
+    <p class="kicker">Code-first talk</p>
+    <h1>Transactional Outbox: <span>A Code-First Guide to Reliable and Ordered Events in Spring</span></h1>
+  </div>
+  <div class="people">
+    <div class="person">
+      <img class="avatar" src="tom.jpg" alt="Tom Wetjens">
+      <div><h2>Tom Wetjens</h2><p class="todo">Placeholder: role, background, what Tom works on.</p></div>
+    </div>
+    <div class="person">
+      <img class="avatar" src="franke.jpg" alt="Franke Telgenhof">
+      <div><h2>Franke Telgenhof</h2><p>QA at heart, developer by choice. From enterprise systems in Scala, Java and Spring Boot to a serverless AWS platform behind a mobile app. Now writing event-driven Kotlin, with AI agents as pair programmers.</p></div>
+    </div>
+  </div>
+  <footer class="org">
+    <img src="edsn-logo.png" alt="EDSN, energiedata voor iedereen">
+    <p>EDSN is the beating heart of data and IT in the Dutch energy market. Our team builds GOPACS, the platform for grid congestion management.</p>
+  </footer>
+</section>
+
+<section class="cover" id="outro" aria-label="Thank you">
+  <div>
+    <p class="kicker">Thank you</p>
+    <h1>Questions? <span>Try the code yourself.</span></h1>
+  </div>
+  <ul class="links">
+    <li><span class="label">Repository</span><a href="https://github.com/tomwetjens/transactional-outbox-talk">github.com/tomwetjens/transactional-outbox-talk</a></li>
+    <li><span class="label">Tom Wetjens</span><a href="https://www.linkedin.com/in/tomwetjens/">linkedin.com/in/tomwetjens</a></li>
+    <li><span class="label">Franke Telgenhof</span><a href="https://www.linkedin.com/in/franketelgenhof/">linkedin.com/in/franketelgenhof</a></li>
+  </ul>
+  <footer class="org">
+    <img src="edsn-logo.png" alt="EDSN, energiedata voor iedereen">
+    <p>EDSN is the beating heart of data and IT in the Dutch energy market. Our team builds GOPACS, the platform for grid congestion management.</p>
+  </footer>
+</section>
 
 <script>
 const NS = 'http://www.w3.org/2000/svg';
@@ -196,7 +256,10 @@ const S4 = { ...S3,
   txChip: { title: 'Avro + embedded schema' }, relayChip: { title: 'deserialize, KafkaTemplate' } };
 
 const STEPS = ['Dual write', 'Spring Modulith outbox', 'Namastack Outbox', 'Embedded schema'];
+const cover = (id, title) => ({ cover: id, title, caption: '', verdict: [ok, ''], nodes: {}, edges: {}, story: [] });
 const STATES = [
+  cover('intro', 'Transactional Outbox'),
+
   { step: 1, title: 'Dual write',
     caption: 'A customer places an order. placeOrder() saves it, then OrderEventProducer sends OrderCreated to Kafka, and Invoicing sends the invoice. Two systems, two writes, no shared transaction.',
     verdict: [ok, 'Works while everything is up'],
@@ -294,6 +357,8 @@ const STATES = [
     story: [pk('dbR', 0, 500, '3 pending'), pk('rReg', 500, 500, 'schema?'), pk('rReg', 1000, 400, 'id 7', { rev: 1 }),
             pk('rK', 1500, 500, 'id 7 · CREATED', { log: [EV1, ok] }), pk('rK', 2000, 500, EV2, { log: [EV2, ok] }),
             pk('rK', 2500, 500, EV3, { log: [EV3, ok] }), pk('kC', 3100, 500, '3 events', { reveal: ['bConsumer'] })] },
+
+  cover('outro', 'Thank you'),
 ];
 
 /* ---------- runtime ---------- */
@@ -376,6 +441,7 @@ function go(i, replay = false, played = 0) {   // played: number of beats to sho
     t0 = now;
   } else t0 = now - T;   // replay: skip the layout transition, rerun the story
   cur = i;
+  document.querySelectorAll('.cover').forEach(c => c.classList.toggle('show', c.id === s.cover));
   history.replaceState(null, '', '#' + (i + 1));
   revealed = {}; log = []; renderLog();
   gP.textContent = '';
@@ -395,7 +461,7 @@ function go(i, replay = false, played = 0) {   // played: number of beats to sho
     return { ...p, g, dot, label, x, done: false, t: p.beat < played ? -1e9 : null };
   });
   fired = Math.min(played, beat + 1);
-  document.querySelectorAll('.steps button').forEach((b, j) => b.setAttribute('aria-current', j === i ? 'step' : 'false'));
+  document.querySelectorAll('.steps button').forEach(b => b.setAttribute('aria-current', +b.dataset.i === i ? 'step' : 'false'));   // buttons skip the cover slides, so match by state index
   document.querySelectorAll('.steps li').forEach((li, j) => li.classList.toggle('current', j + 1 === s.step));
 }
 
@@ -466,6 +532,7 @@ STEPS.forEach((name, si) => {
     if (s.step !== si + 1) return;
     const b = document.createElement('button');
     b.setAttribute('aria-label', `${name}: ${s.title}`);
+    b.dataset.i = i;
     b.addEventListener('click', () => go(i));
     item.appendChild(b);
   });
