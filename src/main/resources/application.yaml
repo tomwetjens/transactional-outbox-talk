@@ -21,3 +21,7 @@ spring:
       properties:
         # Deserialize into the generated classes (e.g. com.example.avro.OrderEvent) instead of GenericRecord
         specific.avro.reader: true
+  jpa:
+    hibernate:
+      # Flyway owns the schema; fail on startup if entities and migrations drift apart
+      ddl-auto: validate
