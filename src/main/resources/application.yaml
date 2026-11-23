@@ -13,6 +13,8 @@ spring:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
       value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
       acks: all
+      properties:
+        auto.register.schemas: true
     consumer:
       group-id: transactional-outbox-talk
       auto-offset-reset: earliest
