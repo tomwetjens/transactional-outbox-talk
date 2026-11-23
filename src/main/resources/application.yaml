@@ -34,3 +34,8 @@ spring:
     hibernate:
       # Flyway owns the schema; fail on startup if entities and migrations drift apart
       ddl-auto: validate
+  modulith:
+    events:
+      jdbc:
+        schema-initialization:
+          enabled: true
