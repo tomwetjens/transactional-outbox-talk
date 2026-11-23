@@ -1,3 +1,9 @@
+logging:
+  level:
+    root: ERROR
+    org.springframework: INFO
+    com.example: DEBUG
+
 spring:
   kafka:
     bootstrap-servers: localhost:9092

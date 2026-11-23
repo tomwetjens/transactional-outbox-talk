@@ -4,7 +4,7 @@ import jakarta.persistence.Entity
 import jakarta.persistence.Id
 import java.util.*
 
-@Entity
+@Entity(name = "orders")
 class Order(
     @Id
     var id: UUID = UUID.randomUUID(),
