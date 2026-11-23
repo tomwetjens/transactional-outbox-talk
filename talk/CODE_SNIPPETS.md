@@ -1,6 +1,6 @@
 1. Dual write
 
-@TransactionalEventListener
+@TransactionalEventListener(phase = TransactionPhase.BEFORE_COMMIT)
 
 2. Spring Modulith
 
