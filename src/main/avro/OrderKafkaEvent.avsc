@@ -1,0 +1,31 @@
+{
+  "type": "record",
+  "name": "OrderKafkaEvent",
+  "namespace": "com.example.avro",
+  "fields": [
+    {
+      "name": "type",
+      "type": {
+        "type": "enum",
+        "name": "OrderKafkaEventType",
+        "symbols": ["CREATED", "UPDATED", "DELETED"]
+      }
+    },
+    {
+      "name": "orderId",
+      "type": {"type": "string", "logicalType": "uuid"}
+    },
+    {
+      "name": "status",
+      "type": {"type": "string"}
+    },
+    {
+      "name": "shippingAddress",
+      "type": {"type": "string"}
+    },
+    {
+      "name": "timestamp",
+      "type": {"type": "long", "logicalType": "timestamp-millis"}
+    }
+  ]
+}
