@@ -17,7 +17,7 @@ class OrderService(
 
     @Transactional
     fun placeOrder(order: Order) {
-        logger.info("Placing order: $order")
+        logger.info("Placing order: ${order.id}")
 
         orderRepository.save(order)
 

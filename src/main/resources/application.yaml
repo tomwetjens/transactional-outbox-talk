@@ -15,6 +15,13 @@ spring:
       acks: all
       properties:
         auto.register.schemas: true
+        # Fail fast when Kafka is down instead of the defaults (60s / 30s / 120s)
+        # Max time send() blocks waiting for metadata / buffer space
+        max.block.ms: 1000
+        # Max time to wait for a response from the broker per request
+        request.timeout.ms: 1000
+        # Max total time to deliver a record, including retries (must be >= linger.ms + request.timeout.ms)
+        delivery.timeout.ms: 2000
     consumer:
       group-id: transactional-outbox-talk
       auto-offset-reset: earliest
