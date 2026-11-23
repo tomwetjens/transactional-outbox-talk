@@ -1,13 +1,9 @@
 package com.example.controller
 
+import com.example.domain.Order
 import com.example.domain.OrderService
-import org.springframework.web.bind.annotation.DeleteMapping
-import org.springframework.web.bind.annotation.PathVariable
-import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.PutMapping
-import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RestController
-import java.util.UUID
+import org.springframework.web.bind.annotation.*
+import java.util.*
 
 @RestController
 @RequestMapping("/orders")
@@ -16,18 +12,12 @@ class OrderController(
 ) {
 
     @PostMapping
-    fun create() {
-        orderService.create()
+    fun placeOrder() {
+        orderService.placeOrder(Order())
     }
 
-    @PutMapping("/{id}")
-    fun update(@PathVariable id: UUID) {
-        orderService.update()
+    @PutMapping("/{id}/address")
+    fun updateShippingAddress(@PathVariable id: UUID, @RequestBody shippingAddress: String) {
+        orderService.updateShippingAddress(id, shippingAddress)
     }
-
-    @DeleteMapping("/{id}")
-    fun delete(@PathVariable id: UUID) {
-        orderService.delete(id)
-    }
-
 }

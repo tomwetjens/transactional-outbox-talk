@@ -7,5 +7,9 @@ import java.util.*
 @Entity
 class Order(
     @Id
-    var id: UUID = UUID.randomUUID()
+    var id: UUID = UUID.randomUUID(),
+
+    var status: OrderStatus = OrderStatus.PLACED,
+
+    var shippingAddress: String? = null,
 )

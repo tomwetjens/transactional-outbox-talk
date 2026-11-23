@@ -2,10 +2,12 @@ package com.example
 
 import org.springframework.boot.autoconfigure.SpringBootApplication
 import org.springframework.boot.runApplication
+import org.springframework.kafka.annotation.EnableKafka
 
 @SpringBootApplication
-class TransactionalOutboxTalkApplication
+@EnableKafka
+class ExampleApplication
 
 fun main(args: Array<String>) {
-    runApplication<TransactionalOutboxTalkApplication>(*args)
+    runApplication<ExampleApplication>(*args)
 }

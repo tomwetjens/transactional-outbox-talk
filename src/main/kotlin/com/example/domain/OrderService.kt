@@ -4,7 +4,7 @@ import com.example.persistence.OrderRepository
 import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
-import java.util.*
+import java.util.UUID
 
 @Service
 class OrderService(
@@ -13,24 +13,20 @@ class OrderService(
 ) {
 
     @Transactional
-    fun create() {
-        orderRepository.save(Order())
+    fun placeOrder(order: Order) {
+        orderRepository.save(order)
 
-        applicationEventPublisher.publishEvent(OrderCreatedEvent())
+        applicationEventPublisher.publishEvent(OrderCreatedEvent(order))
     }
 
     @Transactional
-    fun update() {
-        orderRepository.save(Order())
+    fun updateShippingAddress(id: UUID, shippingAddress: String) {
+        val order = orderRepository.findById(id).orElseThrow()
+        order.shippingAddress = shippingAddress
 
-        applicationEventPublisher.publishEvent(OrderUpdatedEvent())
-    }
+        orderRepository.save(order)
 
-    @Transactional
-    fun delete(id: UUID) {
-        orderRepository.deleteById(id)
-
-        applicationEventPublisher.publishEvent(OrderDeletedEvent())
+        applicationEventPublisher.publishEvent(OrderUpdatedEvent(order))
     }
 
 }
