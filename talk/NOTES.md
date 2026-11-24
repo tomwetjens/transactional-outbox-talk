@@ -130,8 +130,41 @@ Instead of coding this ourselves, we can use Namastack Outbox.
 
 7. Namastack Outbox
 
+**Checkout the 4-namastack branch**
+**Show namastack deps**
+**Show Modulith to Namastack integration**
+**Show Namastack routing**
+**Start the app**
+**Trigger order**
+**Show that event is published**
+
+Namastack provides guaranteed ordering of events per key.
+
+For multi instance applications, automatically manages spreading the work across instances.
+Therefore there is less performance overhead and better throughput.
+
+It also offers more strategies for retries.
+And polling strategies.
+
+It has builtin support for JDBC and MongoDB. But is extensible.
+
+At EDSN we use Namastack Outbox for most of our services where ordering of events is important.
+
+Namastack also provides observability out of the box.
+E.g. to monitor the content and processing of the outbox.
 
 8. Trade-offs of serialization in the outbox scheduler
+
+So what data is actually in the outbox.
+
+In the example we chose to serialize the Avro event in the outbox scheduler.
+Why?
+- Reasons...
+- Reasons...
+
+This is a trade off you could also serialize the Avro event in the outbox handler.
+
+
 
 9. Production lessons (e.g. migration)
 
