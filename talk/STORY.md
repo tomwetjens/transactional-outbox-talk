@@ -32,7 +32,7 @@ But there is another problem: **events saved in the right order may reach Kafka 
 
 When Kafka comes back, two application instances may send events at the same time. One instance tries to send the Side Street update, but it fails or takes a long time. The other instance sends the newer Quay Street update. Then the first instance tries again. Now the *old* address arrives last. The service that reads the events may think Side Street 2 is the current address. Which address should we use for shipping or for the invoice?
 
-We could send every outbox event one at a time. But then one slow order would delay all other orders. We only need events for the *same order* to stay in sequence. So we use the order ID as the outbox key. An order-aware relay must finish sending one event for that key before it sends the next. Events for other orders can move at the same time.
+We only need events for the *same order* to stay in sequence. So we use the order ID as the outbox key. An order-aware relay must finish sending one event for that key before it sends the next. Events for other orders can move at the same time.
 
 We also use the order ID as the Kafka key, so all events for that order go to the same partition. But Kafka only keeps the order in which they *arrive*. It does not know their database commit order. The outbox must enforce that order before Kafka receives the events.
 
@@ -40,13 +40,13 @@ We also use the order ID as the Kafka key, so all events for that order go to th
 
 Spring Modulith gives us some options. Its `serialize-externalization` setting sends events one at a time through its built-in externalizer. But it works within one instance. It does not coordinate several instances. It also does not control our own `@ApplicationModuleListener`, which calls `KafkaTemplate` directly.
 
-We need a relay that waits for Kafka to confirm one event before it sends the next event for that order. This must work across all instances, not just inside one.
+We could use a distributed lock so only one instance publishes all events at a time. If it waits for Kafka to confirm each send, that can keep the events in order. But then one slow order delays every other order. We want events for different orders to move in parallel. Rather than build that coordination ourselves, we use Namastack Outbox through Spring Modulith.
 
 ## Namastack Outbox
 
-So we use Spring Modulith's integration with Namastack Outbox. It sends events **in order for each key**. Here, the key is the order ID. Events for different orders can still be sent at the same time.
+Namastack Outbox sends events **in order for each key** across instances. Here, the key is the order ID. Events for different orders can still be sent at the same time.
 
-We map each order change to an `OrderKafkaEvent`. Then we serialize it into Avro bytes during the database transaction. The outbox saves the topic and these bytes with the order change. The event is ready before the transaction is complete. A separate handler sends it to Kafka and can try again if the send fails. Now the order and both address changes reach the other services in the right order.
+In our first design, we map each order change to an `OrderKafkaEvent`. We use a registry-dependent Avro serializer inside the database transaction and save the result in the outbox. A separate handler sends it to Kafka and can retry if the send fails. Now the order and both address changes can reach the other services in the right order. But we have introduced a new dependency.
 
 ## When Schema Registry Is Down
 
@@ -54,7 +54,9 @@ But then we found another problem. Avro needs to know the format of an event. Th
 
 This is better than a ghost order or a lost event. But it is still a problem. Customers cannot place orders just because Schema Registry is down.
 
-Our answer was to save the schema with the event in the outbox. We already know the schema at compile time from the generated Avro classes. We do not need to ask Schema Registry while saving an order. The order and its event can be saved even when the registry is down. The handler waits. When the registry is back, it gets the right schema ID and sends the event to Kafka in the usual format. Other services do not need to change.
+Our answer was to save the schema with the event in the outbox. We already know the schema at compile time from the generated Avro classes. We map the event and encode it as plain Avro bytes during the business transaction. We save the bytes, schema and topic in the outbox, using the order ID as the key. We do not need to ask Schema Registry while saving an order.
+
+The handler later decodes the event using the saved schema and sends it through the Kafka serializer. It waits for Kafka to confirm the send. If Schema Registry is down, the outbox keeps the event for a retry. When the registry is back, the serializer gets the right schema ID and sends the event in the usual Kafka format. Other services do not need to change.
 
 ## Thank You
 

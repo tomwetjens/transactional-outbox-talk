@@ -83,17 +83,21 @@ Franke plays the curious colleague: ask what could go wrong, suggest fixes, and 
 
 **Tom:** "It could, but every consumer would need to do that correctly. We prefer to keep the events in order at the producer."
 
-**Franke:** "And Spring Modulith has an option to send events one at a time, right?"
+**Franke:** "But doesn't Spring Modulith have an option to send events one at a time?"
 
 **Tom:** "Yes. `serialize-externalization` does that for its built-in externalizer within one instance. It does not coordinate several instances, and it does not control our custom `KafkaTemplate` listener. We need that per-order rule to work across instances."
+
+**Franke:** "Could we use a distributed lock, so only one instance publishes at a time?"
+
+**Tom:** "We could, if all sends go through that publisher and it waits for Kafka to confirm each one. But then an event for one slow order delays every other order. To run different orders in parallel, we would need to build more coordination ourselves. Instead, we can use Namastack Outbox through Spring Modulith."
 
 ## 6. Keep Order per Key
 
 **Slide:** [Namastack Outbox — #7](outbox-evolution.html#7). **Code cue:** On `origin/4-namastack`, show `spring-modulith-starter-namastack` in `pom.xml`, `spring.modulith.events.externalization.mode: outbox` in `application.yaml`, and the `@Externalized("orders_ext::#{order.id}")` routing in `OrderEvent.kt`. Point out that this is **Spring Modulith's integration with Namastack**, not a replacement for Spring Modulith. The animation shows an intermediate design that still uses Schema Registry inside the transaction; the production fix comes in scenes #9–10. The order demo only shows the starter and routing; a live Kafka trace needs its remaining wiring finished first.
 
-**Franke:** "So can Namastack give us that per-order rule without making every order wait in one line?"
+**Franke:** "Namastack Outbox? How does that keep the order without making every order wait?"
 
-**Tom:** "That is what we use Namastack Outbox for. It processes events in order per key. Our key is the order ID, so one order cannot overtake itself. Different orders can still be processed in parallel."
+**Tom:** "We give each outbox item the order ID as its key. Namastack waits for one event for that order to finish before it sends the next, even when we run several instances. Meanwhile, it can send events for other orders."
 
 **Franke:** "Right. We do not need one big line for *all* orders. We need a small line for *each* order. And we can use this through Spring Modulith."
 
