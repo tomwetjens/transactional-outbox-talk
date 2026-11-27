@@ -1,7 +1,7 @@
 POST http://localhost:8080/orders
 Content-Type: application/json
 
-{"shippingAddress": "Side St"}
+{"shippingAddress": "Main St 1"}
 
 
 > {%client.global.set("order", response.headers.valueOf("Location")); %}
@@ -11,8 +11,13 @@ Content-Type: application/json
 PUT http://localhost:8080{{order}}/address
 Content-Type: application/json
 
-{"shippingAddress": "Main St"}
+{"shippingAddress": "Side St 2"}
 
+###
 
+PUT http://localhost:8080{{order}}/address
+Content-Type: application/json
+
+{"shippingAddress": "Quay St 3"}
 
 ###
