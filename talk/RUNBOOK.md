@@ -1,136 +1,141 @@
-# Transactional Outbox — Presentation Runbook
+# Transactional Outbox — Pair-Programming Runbook
 
-Franke plays the curious colleague: ask what could go wrong, suggest fixes, and sometimes repeat Tom's answer in simpler words. Tom plays the engineer building the order application. Keep the conversation natural; the lines below are cues, not words you must read exactly. The full narrative is in [STORY.md](STORY.md).
+Start with the unmodified order application on `main`. Tom drives the editor. Franke asks questions, suggests changes, and checks that he understood the answer. Use the lines below as prompts, not as a script to read word for word. [STORY.md](STORY.md) is the longer narrative.
 
-## Before the Talk
+**Slides:** Open [outbox-evolution.html](outbox-evolution.html) separately from the editor. Each scene is linked below. Right Arrow plays the next animation beat, then advances to the next scene; R replays. Keep the deck open while editing the same `main` checkout. The other demo branches are useful references, not steps to switch between on stage.
 
-- Open [the animated slide deck](outbox-evolution.html) from `main`. Its scenes are linked below. Use **Right Arrow** to play the next animation beat, then to move to the next scene. **Left Arrow** goes back; **R** replays a scene. Stop on the scene title before speaking.
-- Keep the slide deck available while showing demo branches. The demo branches do **not** contain the current slide deck or its images. Use a separate, stable copy for the slides rather than switching that checkout during the talk.
-- Start PostgreSQL, Kafka, Schema Registry and AKHQ with `docker compose up -d`. Start the application with `./mvnw spring-boot:run` on the branch for that demo. Restart the application after changing branches. Use [example.http](../example.http) for the create and two address updates. The POST response has a `Location` header; the HTTP file stores it as `{{order}}` for the PUT requests.
-- Use AKHQ at `http://localhost:9098` to inspect Kafka. To check the saved order, use `docker compose exec -T postgres psql -U myuser -d mydatabase -c 'SELECT id, shipping_address FROM orders;'`. Stop and start Kafka with `docker compose stop kafka` and `docker compose start kafka`. Use `docker compose stop schema-registry` and `docker compose start schema-registry` for the registry beats **only after** that live demo is ready. Make a fresh order for each run so old events do not confuse the audience.
+**Setup:** Run `docker compose up -d` and `./mvnw spring-boot:run`. Keep [example.http](../example.http), AKHQ (`http://localhost:9098`), and a PostgreSQL console open. The POST in `example.http` saves its `Location` header as `{{order}}`; run the two PUTs against that order. Use `docker compose exec -T postgres psql -U myuser -d mydatabase -c 'SELECT id, shipping_address FROM orders;'` to inspect orders. Stop/start Kafka with `docker compose stop kafka` / `docker compose start kafka`; use the equivalent commands for `schema-registry` when needed. Restart the app after editing dependencies or configuration. Create a fresh order for each demonstration.
 
-**Production versus demo:** Our AMPS services already use the full schema-driven outbox flow. They map events and encode Avro binary inside the business transaction, save the bytes and schema with the outbox item, and send from an outbox handler that waits for Kafka's acknowledgment. The limitations below apply to **this talk's order demo**, not to the production implementation.
+**Prepare the edits before presenting.** The baseline and Kafka outage scenes work on `main` today. The outbox, controlled rollback, retry job, and schema-driven handler below are **code to add**, not existing features of this talk repository. Rehearse each checkpoint before calling it a live demo; otherwise use the linked animation. There is no DELETE endpoint or invoicing consumer in this app: invoicing is shown on the slides, while the live HTTP demo covers create and address updates. Our production services already implement the final schema-driven outbox flow.
 
-**Demo readiness:** `main` shows the basic application, `origin/1-spring-modulith` adds persistent event publications, and `origin/4-namastack` has the Spring Modulith Namastack starter and `mode: outbox`. The later branches also include `@Externalized` events. But this demo repository does not yet have a controlled database-commit failure, a two-instance ordering test, the proposed restart/scheduled replay code, or the schema-driven Avro outbox flow used in AMPS. There is no DELETE endpoint to demo. In `origin/2-spring-modulith-externalized` and later, `ExternalizationConfiguration` has its `@Bean` commented out; the `@Externalized` events target `orders_ext`, while the custom listener sends to `orders`. Also, that listener calls the asynchronous `KafkaTemplate.send()` without waiting for Kafka's acknowledgment. **Do not present a retry, an ordered Kafka trace, or a Schema Registry outage as a proven live result of the order demo until these gaps are fixed and rehearsed.** Use the animations for those beats.
+## 1. Start with a working order
 
-## 1. Meet the Speakers and the Problem
+**Slide:** [Opening — #1](outbox-evolution.html#1), then [Dual write — #2](outbox-evolution.html#2).
 
-**Slide:** [Opening cover — #1](outbox-evolution.html#1). **Demo:** None.
+**Franke:** "I'm Franke, and this is Tom. We both work at EDSN, where our team helps solve grid congestion. After a long Kafka outage, we started asking how reliable our events really are. Tom, show me your order app."
 
-**Franke:** "Today we're going to talk about the transactional outbox. I'm Franke. I started in QA, then moved into software engineering. These days I work with Kotlin at EDSN, and I'm also interested in AI agents. Tom, would you introduce yourself?"
+**Tom:** "A customer places an order. `OrderService` saves it, then publishes `OrderCreatedEvent`. `OrderEventProducer` turns that into an Avro event for Kafka."
 
-**Tom:** "I'm Tom. I've worked in software development and architecture for more than fifteen years, mostly with Java, Spring and cloud systems. Franke and I both work at EDSN."
+**Code/demo:** No edits. Show `OrderController`, `OrderService.placeOrder()` and the `@TransactionalEventListener` in `OrderEventProducer`. POST an order; show its database row and the event on the `orders` topic in AKHQ.
 
-**Franke:** "EDSN is the beating heart of data and IT in the Dutch energy market. Our team works on grid congestion. Last year, a long Kafka outage caused real trouble for our services. Tom, you built a small order application to show what happened. How does it work?"
+**Franke:** "So the database has the order and Kafka tells other services about it. What if Kafka is down?"
 
-**Tom:** "A customer places an order. We save it in our database and tell other services about it through Kafka. They can then send an invoice or prepare a shipment. The customer can also update or delete an order."
+## 2. Break the second write
 
-## 2. Everything Works — Until It Does Not
+**Slide:** [Dual write, Kafka down — #3](outbox-evolution.html#3).
 
-**Slide:** [Dual write — #2](outbox-evolution.html#2). **Demo:** On `main`, show `OrderService.placeOrder()`, `OrderEventProducer.onCreated()` and `OrderController`. Run the POST in `example.http`; show the order in PostgreSQL and the event in AKHQ on topic `orders`.
+**Code/demo:** No edits. Stop Kafka and POST a new order. Show its row in PostgreSQL and the absence of a new Kafka event. Do not promise HTTP 200: even though the transaction has committed, the asynchronous `KafkaTemplate.send()` can fail immediately while the request is finishing.
 
-**Franke:** "So we save the order and send an event. Nice and simple. What happens if Kafka goes down?"
+**Tom:** "The order and Kafka event are two separate writes. The order can commit even when the Kafka send fails. There is no saved event to retry."
 
-**Slide:** [Dual write, Kafka down — #3](outbox-evolution.html#3). **Demo:** Stop Kafka, then create another order. Show that the database write can succeed while no event reaches Kafka. Do not promise a particular HTTP status until rehearsed: the producer can also fail while the request is finishing.
+**Franke:** "So an invoice service could miss an order. What if we send to Kafka *before* committing the order?"
 
-**Tom:** "The database and Kafka are two systems. The database can save the order, but the Kafka send can fail. The other services never hear about that order."
+## 3. Try sending first
 
-**Franke:** "Let me check that I understand. The customer has an order, but invoicing does not know it exists. What if we send to Kafka *before* we commit the database transaction?"
+**Slide:** [Dual write, commit fails — #4](outbox-evolution.html#4).
 
-## 3. The Ghost Order
+**Code to add (temporary demo edit):** Change the listener to `BEFORE_COMMIT`, wait for `KafkaTemplate.send()` to complete, then deliberately fail the transaction *after* Kafka confirms the send. Keep the forced failure behind a demo-only switch and remove it after this scene. This demonstrates a rollback after publication; it is **not** a simulated database commit failure.
 
-**Slide:** [Dual write, commit fails — #4](outbox-evolution.html#4). **Code cue:** Show the `BEFORE_COMMIT` listener idea in `CODE_SNIPPETS.md`. **Live demo:** Illustration only; there is no controlled commit-failure path in this repository yet.
+**Code/demo:** Restart Kafka. Trigger the forced failure and show the Kafka event but no committed order. If the demo switch is not ready, show the slide instead.
 
-**Tom:** "Then we can get the opposite problem. Kafka receives the event, but the database commit fails. Invoicing sees an order that is not in the database. That is a ghost order."
+**Tom:** "Now Kafka knows the order, but the database rolled back. We have a ghost order."
 
-**Franke:** "So changing the order of the two writes only changes *which* failure we get. We need the order and the event to be saved together."
+**Franke:** "Right. Changing the order of the writes just changes which system is wrong. Can we save the event *with* the order?"
 
-**Tom:** "Exactly. That is the dual-write problem."
+## 4. Save an event for later
 
-## 4. Keep the Event Safe in the Database
+**Slide:** [Spring Modulith outbox, Kafka outage — #5](outbox-evolution.html#5).
 
-**Slide:** [Spring Modulith outbox, Kafka outage — #5](outbox-evolution.html#5). **Code cue:** On `origin/1-spring-modulith`, show the Spring Modulith JDBC starter, `@ApplicationModuleListener` in `OrderEventProducer`, and the `event_publication` table. With Kafka stopped, create an order and inspect the saved publication. The slide illustrates eventual delivery when Kafka returns; the current listener must wait for the Kafka send result before that retry claim can be shown reliably live.
+**Code to add:** Remove the temporary failure. Add Spring Modulith's core and JDBC event-publication starters in `pom.xml`. Change the producer to `@ApplicationModuleListener` and wait for the Kafka send result; a failed send must leave a failed publication, not look like success. Keep `OrderService` publishing inside its existing `@Transactional` method. Add a scheduled resubmission of failed publications with Spring Modulith's `FailedEventPublications` and `ResubmissionOptions` so recovery does not require restarting the app. Use the `origin/1-spring-modulith` branch for the dependency/listener example, but add acknowledgment and replay before demonstrating retries.
 
-**Franke:** "What if we save the event in the same database transaction as the order?"
+**Franke:** "Can we put the order and the event in one database transaction?"
 
-**Tom:** "That is the outbox idea. Either both are saved, or neither is saved. A separate relay sends the saved event to Kafka. If Kafka is down, the event stays in the database for a later attempt."
+**Tom:** "Yes. Spring Modulith stores a publication with the order. The listener sends it later. If Kafka is down, a failed publication can be retried."
 
-**Franke:** "So the event can arrive late, but it does not have to disappear. That solves our first problem. Are we done?"
+**Code/demo:** Stop Kafka, POST an order, and inspect both `orders` and the event-publication table. Start Kafka; show the scheduled replay sending the event and the publication reaching its completed state. This is a *planned* live demo until the edits above are in place.
 
-## 5. The Address Changes Arrive in the Wrong Order
+**Franke:** "So the order can exist without Kafka being up, and the event can arrive later. Are we done?"
 
-**Slide:** [Kafka recovers, ordering breaks — #6](outbox-evolution.html#6). **Code cue:** Use the POST and both PUT requests in `example.http`: Main Street 1, Side Street 2, Quay Street 3. Show that `OrderService.updateShippingAddress()` saves each update and publishes an event. Use the slide to show an older update arriving last; there is no two-instance failure harness for a live replay.
+## 5. Find the ordering problem
 
-**Tom:** "Not yet. During an outage, a customer may change the shipping address twice. If two application instances send pending events at the same time, a slow or failed event can be overtaken by a newer one."
+**Slide:** [Kafka recovers, ordering breaks — #6](outbox-evolution.html#6).
 
-**Franke:** "Let me see if I understand. Side Street 2 was saved first, but its event arrives after Quay Street 3. So the consumer may use the old address. Why did the events change places?"
+**Code/demo:** Show `updateShippingAddress()` and the three requests in `example.http`: Main St 1, Side St 2, Quay St 3. Use the animation for an old update arriving last. Two PUTs alone do **not** prove a race; a live version needs two instances and a controlled delay or failure on the first update's send.
 
-**Tom:** "The two instances pick up different outbox records. The first send is delayed or fails, but nothing stops the second send. A retry of the first event can then arrive last."
+**Tom:** "Not yet. Two instances can pick up events for the same order at the same time. If Side St 2 is delayed but Quay St 3 succeeds, a retry of Side St 2 can arrive last."
 
-**Franke:** "Could we have just one relay send every event, one at a time?"
+**Franke:** "Wait. Side St 2 was saved first, but its event arrives last because another instance sent Quay St 3 while the first one was waiting. So the consumer may use the old address."
 
-**Tom:** "Yes, but then one slow order delays every other order. We only need to keep changes to the *same* order in sequence."
+**Tom:** "Exactly. The outbox kept both events safe, but our publishers did not coordinate those sends."
 
-**Franke:** "So we give the outbox the order ID as a key? Then it can finish the first event for that order before it starts the next one, while other orders continue."
+**Franke:** "Looking at `OrderEventProducer`, we're already using the order ID as the Kafka key. Why didn't that help?"
 
-**Tom:** "Exactly. The relay has to enforce that order before the events reach Kafka."
+**Tom:** "The key puts both events in the same partition. Kafka keeps their *arrival* order, not the order of our database changes. We have to keep them in sequence *before* Kafka."
 
-**Franke:** "But isn't that what the Kafka key already does?"
+**Franke:** "Could every consumer use timestamps to ignore old events?"
 
-**Tom:** "Not quite. The Kafka key puts events for one order in the same partition. Kafka keeps the order in which they *arrive*, even if that is the wrong order. We need the outbox to send them in sequence first. Then we use the same order ID as the Kafka key."
+**Tom:** "Only if every consumer gets that right. We would rather solve it once when we publish."
 
-**Franke:** "What about timestamps? Could every consumer ignore old updates?"
+**Franke:** "Do we have to send *all* orders one at a time?"
 
-**Tom:** "It could, but every consumer would need to do that correctly. We prefer to keep the events in order at the producer."
+**Tom:** "No. Only events for the same order need that order. We want different orders to keep moving."
 
 **Franke:** "But doesn't Spring Modulith have an option to send events one at a time?"
 
-**Tom:** "Yes. `serialize-externalization` does that for its built-in externalizer within one instance. It does not coordinate several instances, and it does not control our custom `KafkaTemplate` listener. We need that per-order rule to work across instances."
+**Tom:** "Its `serialize-externalization` option applies to its built-in externalizer within one instance. It does not coordinate instances or our custom `KafkaTemplate` listener."
 
-**Franke:** "Could we use a distributed lock, so only one instance publishes at a time?"
+**Franke:** "Could we use a distributed lock and let one instance publish everything?"
 
-**Tom:** "We could, if all sends go through that publisher and it waits for Kafka to confirm each one. But then an event for one slow order delays every other order. To run different orders in parallel, we would need to build more coordination ourselves. Instead, we can use Namastack Outbox through Spring Modulith."
+**Tom:** "Yes, if all sends go through it and it waits for Kafka's acknowledgment. But one slow order would hold up unrelated orders. We need ordering only *per order ID*. Namastack Outbox can coordinate that across instances."
 
-## 6. Keep Order per Key
+## 6. Keep one order in sequence
 
-**Slide:** [Namastack Outbox — #7](outbox-evolution.html#7). **Code cue:** On `origin/4-namastack`, show `spring-modulith-starter-namastack` in `pom.xml`, `spring.modulith.events.externalization.mode: outbox` in `application.yaml`, and the `@Externalized("orders_ext::#{order.id}")` routing in `OrderEvent.kt`. Point out that this is **Spring Modulith's integration with Namastack**, not a replacement for Spring Modulith. The animation shows an intermediate design that still uses Schema Registry inside the transaction; the production fix comes in scenes #9–10. The order demo only shows the starter and routing; a live Kafka trace needs its remaining wiring finished first.
+**Slide:** [Namastack Outbox — #7](outbox-evolution.html#7).
 
-**Franke:** "Namastack Outbox? How does that keep the order without making every order wait?"
+**Franke:** "How can we keep Side St 2 before Quay St 3 without making every other order wait?"
 
-**Tom:** "We give each outbox item the order ID as its key. Namastack waits for one event for that order to finish before it sends the next, even when we run several instances. Meanwhile, it can send events for other orders."
+**Tom:** "We schedule both events with the same outbox key: their order ID. Namastack finishes one event for that key before processing the next. Other keys can move in parallel."
 
-**Franke:** "Right. We do not need one big line for *all* orders. We need a small line for *each* order. And we can use this through Spring Modulith."
+**Code to add:** Replace the Spring Modulith publication listener and replay job with **one** Namastack path; do not leave both publishing to Kafka. Add the Namastack JDBC starter. While saving an order or address update, map the event to `OrderKafkaEvent` and call `Outbox.schedule` in the same transaction, using the order ID as key. Add an `@OutboxHandler` that sends to Kafka with that same key and waits for the send result. This uses Namastack's direct API, like our production services; Spring Modulith also offers a Namastack integration, but this path lets us control exactly which bytes are saved.
 
-**Tom:** "Exactly. We schedule an outbox item with the order ID as its key, in the same transaction as the order change. The handler sends it later. In this version of our journey, we serialize the event with Schema Registry while saving the order. That leads to the next problem."
+**Code/demo:** Create and update one order; inspect outbox records and Kafka events. Use the slide to explain the cross-instance ordering guarantee unless a two-instance test has been rehearsed. For this intermediate step, prepare Kafka-format Avro bytes using the registry-dependent serializer *inside* the transaction; the handler sends those already-serialized bytes with a producer configured with `ByteArraySerializer`. This intentionally exposes our next problem.
 
-## 7. A New Point of Failure: Schema Registry
+**Franke:** "So the outbox key tells the relay what must stay in order; the same Kafka key keeps those events in one partition. But we now prepare the bytes while saving the order. What does that depend on?"
 
-**Slide:** [Schema Registry down — #8](outbox-evolution.html#8). **Code cue:** Show `src/main/avro/OrderKafkaEvent.avsc` and the `KafkaAvroSerializer` setting in `application.yaml`. The slide shows the **earlier approach**: calling the registry-dependent serializer inside the transaction. **Live demo:** Illustration only; this order demo does not implement that version, and our production services no longer work this way.
+## 7. Break Schema Registry
 
-**Franke:** "That sounds safe. But what if Schema Registry is down when we create the Avro bytes?"
+**Slide:** [Schema Registry down — #8](outbox-evolution.html#8).
 
-**Tom:** "That is what happened with an earlier approach. If we use `KafkaAvroSerializer` inside the business transaction, it may need a schema ID from Schema Registry. When the registry is down, saving the order fails. We avoid a ghost order, but customers still cannot place orders."
+**Tom:** "Our `KafkaAvroSerializer` may need a schema ID from Schema Registry. In this version it runs inside the order transaction."
 
-**Franke:** "Let me repeat that: Kafka can be down and the outbox helps us. But now Schema Registry can stop the *whole order*. Could we save the schema instead of asking the registry at that moment?"
+**Franke:** "What happens if Schema Registry is down? Don't tell me customers cannot place orders again."
 
-## 8. Save the Schema, Send Later
+**Code/demo:** Stop Schema Registry and POST a fresh order. Show the failed request and the missing order and outbox record. The serializer may cache schema IDs; restart the app to clear the cache before this demo, or use a new schema. If this intermediate serializer is not implemented, use the slide rather than claiming the demo proves it.
 
-**Slide:** [Embedded schema, registry down — #9](outbox-evolution.html#9). **Demo:** Use the slide to explain the flow already used in AMPS. There is no matching branch in this order demo yet.
+**Tom:** "That is exactly what happens. We fixed the two writes and the ordering, but made Schema Registry a dependency of placing an order."
 
-**Tom:** "Yes. That is what our services do now. We map the domain event to an Avro record inside the business transaction. We encode it as plain Avro binary and save the bytes, the record's schema and the topic in the outbox. We also save the key, such as the order ID. This step does not contact Schema Registry, so the order can still be saved when the registry is down."
+**Franke:** "Let me repeat that. Kafka is no longer needed to *save* an order, but Schema Registry still is. We already have the Avro schema at compile time. Could we save it with the event?"
 
-**Franke:** "So the business work continues. The event waits, but we have everything we need to send it later."
+## 8. Move the registry call out of the transaction
 
-**Slide:** [Registry back, events flow in order — #10](outbox-evolution.html#10). **Demo:** Animate the registry returning and the handler sending all three events. The order demo needs the schema-driven outbox flow before this can be shown live; the production AMPS services already have it.
+**Slide:** [Embedded schema, registry down — #9](outbox-evolution.html#9), then [Registry back, events flow in order — #10](outbox-evolution.html#10).
 
-**Tom:** "The handler decodes the saved bytes using the saved schema. It gives the Avro record to `KafkaTemplate` and waits for Kafka to confirm the send. The Kafka serializer uses Schema Registry at this point, not during the business transaction. If the registry is still down, the outbox can retry. When it is back, consumers receive the usual Kafka message. They do not need to change."
+**Tom:** "Yes. This is what our services do now. We map the domain event and encode it as plain Avro binary in the transaction. We save the bytes, schema and topic in the outbox, with the order ID as key. No registry call happens while saving the order."
 
-## 9. Takeaways and Questions
+**Code to add:** Replace the transaction-time `KafkaAvroSerializer` call with a small `KafkaOutboxMessage` containing the topic, plain Avro bytes and the schema from the generated record. Keep `Outbox.schedule` in the order transaction. In `@OutboxHandler`, decode the bytes with the saved schema, pass the record to `KafkaTemplate` configured with `KafkaAvroSerializer`, and wait for the send result. The handler now uses Schema Registry and retries if it is unavailable. Do not send plain binary bytes directly to consumers expecting Confluent's wire format.
 
-**Slide:** [Thank you — #11](outbox-evolution.html#11). **Demo:** Point to the GitHub link on the slide.
+**Code/demo:** With a fresh app instance, stop Schema Registry. POST an order and run both address updates. Show the committed order and pending outbox items, then restart the registry and show the three events arriving in order. The order demo needs this implementation before these can be live results; otherwise use the animations.
 
-**Franke:** "So we solved one problem at a time: do not lose events, keep them in order per order ID, and do not let Schema Registry stop new orders."
+**Franke:** "So customers can keep changing orders. The events wait, and only the delivery step needs Schema Registry. And consumers see the same Kafka format as before."
 
-**Tom:** "That is our journey with the transactional outbox."
+**Tom:** "Exactly. The schema is stored in the outbox, not sent in every Kafka message. The serializer resolves its ID when we finally publish."
 
-**Franke:** "Thank you for listening. The code is on GitHub, and we are happy to answer your questions."
+## 9. Finish together
+
+**Slide:** [Thank you — #11](outbox-evolution.html#11). Point to the GitHub link.
+
+**Franke:** "We started with two writes. Then we made events safe, kept them in order per order, and moved Schema Registry out of the business transaction."
+
+**Tom:** "Events may still be delivered more than once, so consumers should handle duplicates. But an outage no longer has to mean a lost order event."
+
+**Franke:** "Thank you for listening. What would you like to ask?"

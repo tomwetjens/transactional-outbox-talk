@@ -40,7 +40,7 @@ We also use the order ID as the Kafka key, so all events for that order go to th
 
 Spring Modulith gives us some options. Its `serialize-externalization` setting sends events one at a time through its built-in externalizer. But it works within one instance. It does not coordinate several instances. It also does not control our own `@ApplicationModuleListener`, which calls `KafkaTemplate` directly.
 
-We could use a distributed lock so only one instance publishes all events at a time. If it waits for Kafka to confirm each send, that can keep the events in order. But then one slow order delays every other order. We want events for different orders to move in parallel. Rather than build that coordination ourselves, we use Namastack Outbox through Spring Modulith.
+We could use a distributed lock so only one instance publishes all events at a time. If it waits for Kafka to confirm each send, that can keep the events in order. But then one slow order delays every other order. We want events for different orders to move in parallel. Rather than build that coordination ourselves, we use Namastack Outbox. Spring Modulith also offers an integration with it. For our schema-driven flow, we schedule outbox items directly so we can control what is saved in each transaction.
 
 ## Namastack Outbox
 
