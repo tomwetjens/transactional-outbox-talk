@@ -63,9 +63,21 @@ Franke plays the curious colleague: ask what could go wrong, suggest fixes, and 
 
 **Tom:** "Not yet. During an outage, a customer may change the shipping address twice. If two application instances send pending events at the same time, a slow or failed event can be overtaken by a newer one."
 
-**Franke:** "So we save Side Street 2, then Quay Street 3. But the Side Street event is retried and arrives last. The consumer may use the old address. Can't we just use the order ID as the Kafka key?"
+**Franke:** "Let me see if I understand. Side Street 2 was saved first, but its event arrives after Quay Street 3. So the consumer may use the old address. Why did the events change places?"
 
-**Tom:** "We should use that key. Kafka then puts the events in the same partition. But Kafka only knows the order in which events *arrive*. It does not know which database change came first."
+**Tom:** "The two instances pick up different outbox records. The first send is delayed or fails, but nothing stops the second send. A retry of the first event can then arrive last."
+
+**Franke:** "Could we have just one relay send every event, one at a time?"
+
+**Tom:** "Yes, but then one slow order delays every other order. We only need to keep changes to the *same* order in sequence."
+
+**Franke:** "So we give the outbox the order ID as a key? Then it can finish the first event for that order before it starts the next one, while other orders continue."
+
+**Tom:** "Exactly. The relay has to enforce that order before the events reach Kafka."
+
+**Franke:** "But isn't that what the Kafka key already does?"
+
+**Tom:** "Not quite. The Kafka key puts events for one order in the same partition. Kafka keeps the order in which they *arrive*, even if that is the wrong order. We need the outbox to send them in sequence first. Then we use the same order ID as the Kafka key."
 
 **Franke:** "What about timestamps? Could every consumer ignore old updates?"
 
@@ -73,13 +85,13 @@ Franke plays the curious colleague: ask what could go wrong, suggest fixes, and 
 
 **Franke:** "And Spring Modulith has an option to send events one at a time, right?"
 
-**Tom:** "Yes. `serialize-externalization` does that for its built-in externalizer within one instance. It does not coordinate several instances, and it does not control our custom `KafkaTemplate` listener. One global sender could keep everything in order, but then unrelated orders would have to wait too. We need ordering *per order ID*."
+**Tom:** "Yes. `serialize-externalization` does that for its built-in externalizer within one instance. It does not coordinate several instances, and it does not control our custom `KafkaTemplate` listener. We need that per-order rule to work across instances."
 
 ## 6. Keep Order per Key
 
 **Slide:** [Namastack Outbox — #7](outbox-evolution.html#7). **Code cue:** On `origin/4-namastack`, show `spring-modulith-starter-namastack` in `pom.xml`, `spring.modulith.events.externalization.mode: outbox` in `application.yaml`, and the `@Externalized("orders_ext::#{order.id}")` routing in `OrderEvent.kt`. Point out that this is **Spring Modulith's integration with Namastack**, not a replacement for Spring Modulith. The animation shows an intermediate design that still uses Schema Registry inside the transaction; the production fix comes in scenes #9–10. The order demo only shows the starter and routing; a live Kafka trace needs its remaining wiring finished first.
 
-**Franke:** "What if we let orders run in parallel, but keep the events for *each* order in sequence?"
+**Franke:** "So can Namastack give us that per-order rule without making every order wait in one line?"
 
 **Tom:** "That is what we use Namastack Outbox for. It processes events in order per key. Our key is the order ID, so one order cannot overtake itself. Different orders can still be processed in parallel."
 

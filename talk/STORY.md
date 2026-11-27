@@ -10,9 +10,9 @@ EDSN is the beating heart of data and IT in the Dutch energy market. Several com
 
 ## Why We Needed an Outbox
 
-So, the transactional outbox: what is it, and why did we need it? Last year, Kafka was down for a long time. Many of our services could not work. It was also hard to get everything working again. Today we want to show how we made our system more reliable. We will also show the problems we found on the way.
+So, the transactional outbox: what is it, and why did we need it? Last year, we experienced a major Kafka outage. Many of our services were unavailable for a long time. It was also hard to get everything working again. Today we want to show how we made our system more reliable. We will also show the problems we found on the way.
 
-We will use a simple order application for our story. A customer places an order in a web shop. The application saves the order in a database. Then it sends an event to Kafka. An event is a message that says something has happened. Other services read it and can send an invoice, take a payment or prepare a shipment. Customers can also update or delete an order. It sounds simple: save the order, send the event, and move on.
+We will use a simple order application for our story. A customer places an order in a web shop. The application saves the order in a database. Then it sends an event to Kafka, notifying the rest of our environment about the order. Other services read it and can send an invoice, take a payment or prepare a shipment. Customers can also update or delete an order. It sounds simple: save the order, send the event, and move on.
 
 ## The Problem with Two Writes
 
@@ -32,13 +32,15 @@ But there is another problem: **events saved in the right order may reach Kafka 
 
 When Kafka comes back, two application instances may send events at the same time. One instance tries to send the Side Street update, but it fails or takes a long time. The other instance sends the newer Quay Street update. Then the first instance tries again. Now the *old* address arrives last. The service that reads the events may think Side Street 2 is the current address. Which address should we use for shipping or for the invoice?
 
-Kafka keeps events with the same key in one partition. It keeps the order in which they reach Kafka. But it does not know their database commit order. That is why using the order ID as the Kafka key is helpful, but not enough.
+We could send every outbox event one at a time. But then one slow order would delay all other orders. We only need events for the *same order* to stay in sequence. So we use the order ID as the outbox key. An order-aware relay must finish sending one event for that key before it sends the next. Events for other orders can move at the same time.
+
+We also use the order ID as the Kafka key, so all events for that order go to the same partition. But Kafka only keeps the order in which they *arrive*. It does not know their database commit order. The outbox must enforce that order before Kafka receives the events.
 
 ## What Spring Modulith Can Do
 
 Spring Modulith gives us some options. Its `serialize-externalization` setting sends events one at a time through its built-in externalizer. But it works within one instance. It does not coordinate several instances. It also does not control our own `@ApplicationModuleListener`, which calls `KafkaTemplate` directly.
 
-A relay *can* keep events in order. For each order, it must wait for Kafka to confirm one event before it sends the next. We could use only one sender for all events, but then one slow order would also delay other orders. We want to keep events for *each order* in order, while sending events for different orders at the same time.
+We need a relay that waits for Kafka to confirm one event before it sends the next event for that order. This must work across all instances, not just inside one.
 
 ## Namastack Outbox
 
