@@ -241,7 +241,8 @@ Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
 </dependency>
 ```
 
-- **Keep:** Modulith's JDBC schema initialization and event log level. Enable outbox externalization in `application.yaml`.
+- **Keep:** Modulith's JDBC schema initialization and event log level.
+- **Add:** `spring.modulith.events.externalization.mode: outbox` in `application.yaml` to enable outbox externalization.
 - **Change:** The Kafka producer's value serializer to `ByteArraySerializer`; leave the schema registry URL for the transaction-time Avro serializer.
 - **Add:** Namastack retry settings (the relay's default three retries are too few for the outage demo):
 
