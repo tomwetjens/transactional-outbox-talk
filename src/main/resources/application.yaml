@@ -48,4 +48,4 @@ namastack:
     retry:
       max-retries: 1000
       exponential:
-        max-delay: 1m
+        max-delay: 1s
