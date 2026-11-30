@@ -343,18 +343,17 @@ Starting from `4-namastack`, keep the outbox topic, order-ID key, retry settings
 outbox.schedule(KafkaOutboxMessage.of(record, topic), event.order.id.toString())
 ```
 
-Replace `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` with this payload (package `com.example.kafka`; imports omitted). The nullable schema permits already-pending branch-4 records:
+Replace `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` with this payload (package `com.example.kafka`; imports omitted):
 
 ```kotlin
 class KafkaOutboxMessage(
     val topicName: String,
     val event: ByteArray,
-    val schema: String? = null,
+    val schema: String,
 ) {
     fun decode(): GenericRecord {
-        val savedSchema = requireNotNull(schema) { "Outbox message has no embedded schema" }
         val decoder = DecoderFactory.get().binaryDecoder(event, null)
-        val record = GenericDatumReader<GenericRecord>(Schema.Parser().parse(savedSchema)).read(null, decoder)
+        val record = GenericDatumReader<GenericRecord>(Schema.Parser().parse(schema)).read(null, decoder)
         require(decoder.isEnd) { "Encoded record has trailing bytes" }
         return record
     }
@@ -372,21 +371,16 @@ class KafkaOutboxMessage(
 }
 ```
 
-Replace `src/main/kotlin/com/example/kafka/KafkaOutboxHandler.kt` with the handler and producer configuration below (imports omitted). The legacy template sends pending branch-4 wire bytes; the Avro template serializes decoded new records during delivery:
+Replace `src/main/kotlin/com/example/kafka/KafkaOutboxHandler.kt` with the handler and producer configuration below (imports omitted). The Avro template serializes decoded records during delivery:
 
 ```kotlin
 @Component
 class KafkaOutboxHandler(
     @Qualifier("avroKafkaTemplate") private val kafkaTemplate: KafkaTemplate<String, GenericRecord>,
-    @Qualifier("legacyKafkaTemplate") private val legacyKafkaTemplate: KafkaTemplate<String, ByteArray>,
 ) {
     @OutboxHandler
     fun publish(message: KafkaOutboxMessage, metadata: OutboxRecordMetadata) {
-        if (message.schema == null) {
-            legacyKafkaTemplate.send(message.topicName, metadata.key, message.event).get()
-        } else {
-            kafkaTemplate.send(message.topicName, metadata.key, message.decode()).get()
-        }
+        kafkaTemplate.send(message.topicName, metadata.key, message.decode()).get()
     }
 }
 
@@ -395,17 +389,10 @@ class OutboxKafkaConfiguration {
     @Bean
     fun avroKafkaTemplate(kafkaProperties: KafkaProperties): KafkaTemplate<String, GenericRecord> =
         KafkaTemplate(DefaultKafkaProducerFactory(kafkaProperties.buildProducerProperties()))
-
-    @Bean
-    fun legacyKafkaTemplate(kafkaProperties: KafkaProperties): KafkaTemplate<String, ByteArray> {
-        val properties = kafkaProperties.buildProducerProperties().toMutableMap()
-        properties["value.serializer"] = ByteArraySerializer::class.java
-        return KafkaTemplate(DefaultKafkaProducerFactory(properties))
-    }
 }
 ```
 
-In `application.yaml`, change the producer serializer back to Confluent Avro (the legacy template overrides it for old records):
+In `application.yaml`, change the producer serializer back to Confluent Avro:
 
 ```yaml
 spring:
@@ -415,3 +402,5 @@ spring:
 ```
 
 The order transaction now stores plain Avro bytes and the schema without calling Schema Registry. The handler resolves the schema ID at delivery, so Kafka still receives Confluent wire-format Avro.
+
+This simple demo assumes no pending branch-4 records when switching to branch 5. In production, a temporary legacy handler or migration may be needed until those records have been delivered.
