@@ -9,6 +9,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.kafka.core.KafkaTemplate
 import org.springframework.modulith.events.ApplicationModuleListener
 import org.springframework.stereotype.Component
+import org.springframework.transaction.event.TransactionalEventListener
 import java.time.Instant
 
 private val logger = LoggerFactory.getLogger(OrderEventProducer::class.java)
@@ -23,7 +24,7 @@ class OrderEventProducer(
         kafkaTemplate.send("orders", kafkaEvent.orderId.toString(),kafkaEvent)
     }
 
-    @ApplicationModuleListener
+    @TransactionalEventListener
     fun onCreated(event: OrderCreatedEvent) {
         send(
             OrderKafkaEvent.newBuilder()
@@ -36,7 +37,7 @@ class OrderEventProducer(
         )
     }
 
-    @ApplicationModuleListener
+    @TransactionalEventListener
     fun onUpdated(event: OrderUpdatedEvent) {
         send(
             OrderKafkaEvent.newBuilder()
@@ -49,7 +50,7 @@ class OrderEventProducer(
         )
     }
 
-    @ApplicationModuleListener
+    @TransactionalEventListener
     fun onDeleted(event: OrderDeletedEvent) {
         send(
             OrderKafkaEvent.newBuilder()
