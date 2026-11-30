@@ -6,11 +6,12 @@
 
 @ApplicationModuleListener
 
-
 @Externalized("orders:#{order.id}")
 
 we need mapping to Avro:
 ExternalizationConfiguration
+
+republish-outstanding-events-on-restart: true
 
 3. Namastack Outbox
 
