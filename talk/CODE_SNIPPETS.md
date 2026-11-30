@@ -6,6 +6,8 @@
 
 @ApplicationModuleListener
 
+republish-outstanding-events-on-restart: true
+
 3. Namastack Outbox
 
 4. Embedded Schema
