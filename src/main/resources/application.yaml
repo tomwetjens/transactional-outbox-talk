@@ -2,6 +2,7 @@ logging:
   level:
     root: ERROR
     org.springframework: INFO
+    org.springframework.modulith.events: DEBUG
     com.example: DEBUG
 
 spring:
@@ -36,5 +37,10 @@ spring:
       ddl-auto: validate
   modulith:
     events:
+      jdbc:
+        schema-initialization:
+          enabled: true
       externalization:
         mode: outbox
+      kafka:
+        enable-json: false
