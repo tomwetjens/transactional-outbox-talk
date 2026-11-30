@@ -2,6 +2,7 @@ logging:
   level:
     root: ERROR
     org.springframework: INFO
+    org.springframework.modulith.events: DEBUG
     com.example: DEBUG
 
 spring:
@@ -39,3 +40,5 @@ spring:
       jdbc:
         schema-initialization:
           enabled: true
+      kafka:
+        enable-json: false
