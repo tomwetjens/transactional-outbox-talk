@@ -6,6 +6,11 @@ logging:
     com.example: DEBUG
 
 spring:
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    url: jdbc:postgresql://localhost:5432/mydatabase
+    username: myuser
+    password: secret
   kafka:
     bootstrap-servers: localhost:9092
     properties:
