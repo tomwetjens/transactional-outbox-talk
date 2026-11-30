@@ -220,22 +220,198 @@ ShedLock coordinates the scheduled republisher across instances, but it does not
 
 ## 4: Namastack Outbox
 
-Starting from `3.1-spring-modulith-republish-shedlock`, remove the Spring Modulith and ShedLock dependencies, including the Modulith BOM, and add the JDBC outbox starter:
+Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
+
+- **Remove:** The Spring Modulith BOM, its version property and dependencies, and both ShedLock dependencies.
+- **Add:** The `namastack.version` property under `<properties>` and the JDBC starter under `<dependencies>`:
+
+```xml
+<namastack.version>1.7.3</namastack.version>
+```
 
 ```xml
 <dependency>
     <groupId>io.namastack</groupId>
     <artifactId>namastack-outbox-starter-jdbc</artifactId>
-    <version>1.7.3</version>
+    <version>${namastack.version}</version>
 </dependency>
 ```
 
-Remove `spring.modulith.events` from `application.yaml` and configure the Kafka producer's value serializer as `org.apache.kafka.common.serialization.ByteArraySerializer`. Namastack initializes its JDBC outbox tables on startup.
+- **Remove:** `spring.modulith.events` and the `org.springframework.modulith.events` log level from `application.yaml`.
+- **Change:** The Kafka producer's value serializer to `ByteArraySerializer`; leave the schema registry URL for the transaction-time Avro serializer.
+- **Add:** Namastack retry settings (the relay's default three retries are too few for the outage demo):
 
-In `OrderService`, replace `ApplicationEventPublisher.publishEvent` with `OrderOutboxPublisher.publish`, inside the existing `@Transactional` methods. The publisher maps the domain event to `OrderKafkaEvent`, serializes it using `KafkaAvroSerializer` with `spring.kafka.properties.schema.registry.url`, then calls `Outbox.schedule(KafkaOutboxMessage("orders", bytes), orderId)`. Its `@OutboxHandler` sends the stored bytes using `KafkaTemplate<String, ByteArray>` and waits for acknowledgment. Keep `V2__shedlock.sql` for databases that have already migrated. Remove the old externalization configuration and republisher so there is exactly one delivery path.
+```yaml
+spring:
+  kafka:
+    producer:
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
 
-This is deliberately registry-dependent: the serializer needs a schema ID *inside* the order transaction. With a fresh app instance and an unreachable registry, a new order fails and neither the order nor an outbox record is committed. A previously cached schema ID can mask the failure.
+namastack:
+  outbox:
+    retry:
+      max-retries: 1000
+      exponential:
+        max-delay: 1m
+```
+
+- **Delete:** `AutoRepublisher.kt` and `ExternalizationConfiguration.kt`; Namastack replaces both.
+- **Remove:** `@EnableScheduling`, `@EnableSchedulerLock`, and the `lockProvider` bean from `ExampleApplication`.
+- **Keep:** `V2__shedlock.sql` for Flyway validation on databases already migrated on branch 3.1.
+- **Keep:** The `OrderEvent` declarations; do not restore `OrderEventProducer`.
+
+In `OrderService`, replace its `ApplicationEventPublisher` constructor dependency with:
+
+```kotlin
+private val orderOutboxPublisher: OrderOutboxPublisher,
+```
+
+Inside the existing `@Transactional` methods, replace the two `publishEvent` calls:
+
+```kotlin
+orderOutboxPublisher.publish(OrderCreatedEvent(order))
+orderOutboxPublisher.publish(OrderUpdatedEvent(order))
+```
+
+Add `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` (package `com.example.kafka`; imports omitted):
+
+```kotlin
+data class KafkaOutboxMessage(
+    val topicName: String,
+    val event: ByteArray,
+)
+```
+
+Add `src/main/kotlin/com/example/kafka/OrderOutboxPublisher.kt` (imports omitted):
+
+```kotlin
+@Component
+class OrderOutboxPublisher(
+    private val outbox: Outbox,
+    @Value("\${spring.kafka.properties.schema.registry.url}") schemaRegistryUrl: String,
+) {
+    private val serializer = KafkaAvroSerializer().apply {
+        configure(mapOf("schema.registry.url" to schemaRegistryUrl), false)
+    }
+
+    fun publish(event: OrderEvent) {
+        val record = OrderKafkaEvent.newBuilder()
+            .setType(
+                when (event) {
+                    is OrderCreatedEvent -> OrderKafkaEventType.CREATED
+                    is OrderUpdatedEvent -> OrderKafkaEventType.UPDATED
+                    is OrderDeletedEvent -> OrderKafkaEventType.DELETED
+                }
+            )
+            .setOrderId(event.order.id)
+            .setStatus(event.order.status.name)
+            .setShippingAddress(event.order.shippingAddress)
+            .setTimestamp(Instant.now())
+            .build()
+
+        val topic = "orders"
+        val bytes = serializer.serialize(topic, record)
+        outbox.schedule(KafkaOutboxMessage(topic, bytes), event.order.id.toString())
+    }
+}
+```
+
+Add `src/main/kotlin/com/example/kafka/KafkaOutboxHandler.kt` (imports omitted). Waiting for the send result ensures failed sends remain retryable:
+
+```kotlin
+@Component
+class KafkaOutboxHandler(
+    private val kafkaTemplate: KafkaTemplate<String, ByteArray>,
+) {
+    @OutboxHandler
+    fun publish(message: KafkaOutboxMessage, metadata: OutboxRecordMetadata) {
+        kafkaTemplate.send(message.topicName, metadata.key, message.event).get()
+    }
+}
+```
+
+Namastack initializes its JDBC outbox tables on startup. This step deliberately serializes through Schema Registry *inside* the order transaction; a fresh app cannot save a new order while the registry is unavailable. Cached schema IDs can mask this failure. Retries are capped at 1000 with a one-minute backoff cap, not unlimited.
 
 ## 5: Embedded Schema
 
-On `5-embedded-schema`, the order transaction still maps `OrderKafkaEvent`, but stores plain Avro bytes and the record's schema in `KafkaOutboxMessage`. The handler decodes using that saved schema, passes the record to `KafkaTemplate` with `KafkaAvroSerializer`, and waits for acknowledgment. Schema Registry is only needed during delivery; Kafka still receives Confluent wire-format Avro.
+Starting from `4-namastack`, keep the outbox topic, order-ID key, retry settings and `V2__shedlock.sql`. No dependency changes are needed.
+
+- **Remove:** The `KafkaAvroSerializer` field and registry URL constructor parameter from `OrderOutboxPublisher`.
+- **Replace:** Its `serializer.serialize(...)` and `outbox.schedule(...)` lines after building the same `OrderKafkaEvent`:
+
+```kotlin
+outbox.schedule(KafkaOutboxMessage.of(record, topic), event.order.id.toString())
+```
+
+Replace `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` with this payload (package `com.example.kafka`; imports omitted). The nullable schema permits already-pending branch-4 records:
+
+```kotlin
+class KafkaOutboxMessage(
+    val topicName: String,
+    val event: ByteArray,
+    val schema: String? = null,
+) {
+    fun decode(): GenericRecord {
+        val savedSchema = requireNotNull(schema) { "Outbox message has no embedded schema" }
+        val decoder = DecoderFactory.get().binaryDecoder(event, null)
+        val record = GenericDatumReader<GenericRecord>(Schema.Parser().parse(savedSchema)).read(null, decoder)
+        require(decoder.isEnd) { "Encoded record has trailing bytes" }
+        return record
+    }
+
+    companion object {
+        fun of(record: SpecificRecordBase, topicName: String): KafkaOutboxMessage {
+            require(topicName.isNotBlank()) { "Outbox topic must not be blank" }
+            val out = ByteArrayOutputStream()
+            val encoder = EncoderFactory.get().binaryEncoder(out, null)
+            SpecificDatumWriter<SpecificRecordBase>(record.schema, record.specificData).write(record, encoder)
+            encoder.flush()
+            return KafkaOutboxMessage(topicName, out.toByteArray(), record.schema.toString())
+        }
+    }
+}
+```
+
+Replace `src/main/kotlin/com/example/kafka/KafkaOutboxHandler.kt` with the handler and producer configuration below (imports omitted). The legacy template sends pending branch-4 wire bytes; the Avro template serializes decoded new records during delivery:
+
+```kotlin
+@Component
+class KafkaOutboxHandler(
+    @Qualifier("avroKafkaTemplate") private val kafkaTemplate: KafkaTemplate<String, GenericRecord>,
+    @Qualifier("legacyKafkaTemplate") private val legacyKafkaTemplate: KafkaTemplate<String, ByteArray>,
+) {
+    @OutboxHandler
+    fun publish(message: KafkaOutboxMessage, metadata: OutboxRecordMetadata) {
+        if (message.schema == null) {
+            legacyKafkaTemplate.send(message.topicName, metadata.key, message.event).get()
+        } else {
+            kafkaTemplate.send(message.topicName, metadata.key, message.decode()).get()
+        }
+    }
+}
+
+@Configuration
+class OutboxKafkaConfiguration {
+    @Bean
+    fun avroKafkaTemplate(kafkaProperties: KafkaProperties): KafkaTemplate<String, GenericRecord> =
+        KafkaTemplate(DefaultKafkaProducerFactory(kafkaProperties.buildProducerProperties()))
+
+    @Bean
+    fun legacyKafkaTemplate(kafkaProperties: KafkaProperties): KafkaTemplate<String, ByteArray> {
+        val properties = kafkaProperties.buildProducerProperties().toMutableMap()
+        properties["value.serializer"] = ByteArraySerializer::class.java
+        return KafkaTemplate(DefaultKafkaProducerFactory(properties))
+    }
+}
+```
+
+In `application.yaml`, change the producer serializer back to Confluent Avro (the legacy template overrides it for old records):
+
+```yaml
+spring:
+  kafka:
+    producer:
+      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+```
+
+The order transaction now stores plain Avro bytes and the schema without calling Schema Registry. The handler resolves the schema ID at delivery, so Kafka still receives Confluent wire-format Avro.
