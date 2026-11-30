@@ -22,7 +22,7 @@
     <properties>
         <java.version>25</java.version>
         <kotlin.version>2.3.21</kotlin.version>
-        <spring-modulith.version>2.1.1</spring-modulith.version>
+        <namastack.version>1.7.3</namastack.version>
         <avro.version>1.12.1</avro.version>
         <confluent.version>8.3.2</confluent.version>
     </properties>
@@ -33,18 +33,6 @@
             <url>https://packages.confluent.io/maven/</url>
         </repository>
     </repositories>
-
-    <dependencyManagement>
-        <dependencies>
-            <dependency>
-                <groupId>org.springframework.modulith</groupId>
-                <artifactId>spring-modulith-bom</artifactId>
-                <version>${spring-modulith.version}</version>
-                <type>pom</type>
-                <scope>import</scope>
-            </dependency>
-        </dependencies>
-    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -73,12 +61,9 @@
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.modulith</groupId>
-            <artifactId>spring-modulith-starter-jdbc</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.modulith</groupId>
-            <artifactId>spring-modulith-starter-namastack</artifactId>
+            <groupId>io.namastack</groupId>
+            <artifactId>namastack-outbox-starter-jdbc</artifactId>
+            <version>${namastack.version}</version>
         </dependency>
         <dependency>
             <groupId>org.jetbrains.kotlin</groupId>
@@ -99,11 +84,6 @@
             <version>${confluent.version}</version>
         </dependency>
 
-        <dependency>
-            <groupId>org.springframework.modulith</groupId>
-            <artifactId>spring-modulith-events-kafka</artifactId>
-            <scope>runtime</scope>
-        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-devtools</artifactId>

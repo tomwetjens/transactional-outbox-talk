@@ -220,35 +220,22 @@ ShedLock coordinates the scheduled republisher across instances, but it does not
 
 ## 4: Namastack Outbox
 
-Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
-
-- **Keep:** `spring-modulith-starter-jdbc` and the runtime `spring-modulith-events-kafka`. The JDBC starter supplies the `EventPublicationRegistry` required at startup.
-- **Remove:** Both ShedLock dependencies.
-- **Add:** The Namastack starter:
+Starting from `3.1-spring-modulith-republish-shedlock`, remove the Spring Modulith and ShedLock dependencies, including the Modulith BOM, and add the JDBC outbox starter:
 
 ```xml
 <dependency>
-    <groupId>org.springframework.modulith</groupId>
-    <artifactId>spring-modulith-starter-namastack</artifactId>
+    <groupId>io.namastack</groupId>
+    <artifactId>namastack-outbox-starter-jdbc</artifactId>
+    <version>1.7.3</version>
 </dependency>
 ```
 
-In `src/main/resources/application.yaml`:
+Remove `spring.modulith.events` from `application.yaml` and configure the Kafka producer's value serializer as `org.apache.kafka.common.serialization.ByteArraySerializer`. Namastack initializes its JDBC outbox tables on startup.
 
-- **Keep:** The existing `spring.modulith.events.jdbc` settings.
-- **Add:** The outbox mode under `spring.modulith.events`:
+In `OrderService`, replace `ApplicationEventPublisher.publishEvent` with `OrderOutboxPublisher.publish`, inside the existing `@Transactional` methods. The publisher maps the domain event to `OrderKafkaEvent`, serializes it using `KafkaAvroSerializer` with `spring.kafka.properties.schema.registry.url`, then calls `Outbox.schedule(KafkaOutboxMessage("orders", bytes), orderId)`. Its `@OutboxHandler` sends the stored bytes using `KafkaTemplate<String, ByteArray>` and waits for acknowledgment. Keep `V2__shedlock.sql` for databases that have already migrated. Remove the old externalization configuration and republisher so there is exactly one delivery path.
 
-```yaml
-      externalization:
-        mode: outbox
-```
+This is deliberately registry-dependent: the serializer needs a schema ID *inside* the order transaction. With a fresh app instance and an unreachable registry, a new order fails and neither the order nor an outbox record is committed. A previously cached schema ID can mask the failure.
 
-Then update the application:
+## 5: Embedded Schema
 
-- **Delete:** `src/main/kotlin/com/example/kafka/AutoRepublisher.kt`; Namastack handles outbox processing and retries.
-- **Remove:** `@EnableScheduling`, `@EnableSchedulerLock`, and the `lockProvider` bean from `ExampleApplication`.
-- **Keep:** `V2__shedlock.sql` so databases migrated on branch 3.1 still pass Flyway validation.
-- **Keep:** The `OrderEvent` declarations, `ExternalizationConfiguration` bean, Kafka topic/key routing, Avro mapping, and `spring.modulith.events.kafka.enable-json: false` from branch 2.
-- **Do not restore:** `OrderEventProducer` or `@Externalized` annotations; the configuration already selects all three events and publishes through one path.
-
-## Next: Embedded Schema
+On `5-embedded-schema`, the order transaction still maps `OrderKafkaEvent`, but stores plain Avro bytes and the record's schema in `KafkaOutboxMessage`. The handler decodes using that saved schema, passes the record to `KafkaTemplate` with `KafkaAvroSerializer`, and waits for acknowledgment. Schema Registry is only needed during delivery; Kafka still receives Confluent wire-format Avro.

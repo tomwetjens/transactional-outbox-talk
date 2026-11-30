@@ -2,7 +2,6 @@ logging:
   level:
     root: ERROR
     org.springframework: INFO
-    org.springframework.modulith.events: DEBUG
     com.example: DEBUG
 
 spring:
@@ -12,7 +11,7 @@ spring:
       schema.registry.url: http://localhost:8081
     producer:
       key-serializer: org.apache.kafka.common.serialization.StringSerializer
-      value-serializer: io.confluent.kafka.serializers.KafkaAvroSerializer
+      value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
       acks: all
       properties:
         auto.register.schemas: true
@@ -35,12 +34,3 @@ spring:
     hibernate:
       # Flyway owns the schema; fail on startup if entities and migrations drift apart
       ddl-auto: validate
-  modulith:
-    events:
-      jdbc:
-        schema-initialization:
-          enabled: true
-      externalization:
-        mode: outbox
-      kafka:
-        enable-json: false

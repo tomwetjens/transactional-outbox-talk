@@ -6,7 +6,7 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Setup:** Run `docker compose up -d` and `./mvnw spring-boot:run`. Keep [example.http](../example.http), AKHQ (`http://localhost:9098`), and a PostgreSQL console open. The POST in `example.http` saves its `Location` header as `{{order}}`; run the two PUTs against that order. Use `docker compose exec -T postgres psql -U myuser -d mydatabase -c 'SELECT id, shipping_address FROM orders;'` to inspect orders. Stop/start Kafka with `docker compose stop kafka` / `docker compose start kafka`; use the equivalent commands for `schema-registry` when needed. Restart the app after editing dependencies or configuration. Create a fresh order for each demonstration.
 
-**Prepare the edits before presenting.** The baseline and Kafka outage scenes work on `main` today. The outbox, controlled rollback, retry job, and schema-driven handler below are **code to add**, not existing features of this talk repository. Rehearse each checkpoint before calling it a live demo; otherwise use the linked animation. There is no DELETE endpoint or invoicing consumer in this app: invoicing is shown on the slides, while the live HTTP demo covers create and address updates. Our production services already implement the final schema-driven outbox flow.
+**Prepare the edits before presenting.** The baseline and Kafka outage scenes work on `main`. The controlled rollback and the intermediate Modulith steps below still need rehearsed edits. Branches `4-namastack` and `5-embedded-schema` contain the two later outbox checkpoints; use them as references while editing `main` on stage. Rehearse each checkpoint before calling it a live demo; otherwise use the linked animation. There is no DELETE endpoint or invoicing consumer in this app: invoicing is shown on the slides, while the live HTTP demo covers create and address updates.
 
 ## 1. Start with a working order
 
@@ -96,9 +96,9 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Tom:** "We schedule both events with the same outbox key: their order ID. Namastack finishes one event for that key before processing the next. Other keys can move in parallel."
 
-**Code to add:** Replace the Spring Modulith publication listener and replay job with **one** Namastack path; do not leave both publishing to Kafka. Add the Namastack JDBC starter. While saving an order or address update, map the event to `OrderKafkaEvent` and call `Outbox.schedule` in the same transaction, using the order ID as key. Add an `@OutboxHandler` that sends to Kafka with that same key and waits for the send result. This uses Namastack's direct API, like our production services; Spring Modulith also offers a Namastack integration, but this path lets us control exactly which bytes are saved.
+**Reference:** `4-namastack` replaces Spring Modulith publication and replay with **one** direct Namastack path. While saving an order or address update, it maps the event to `OrderKafkaEvent` and calls `Outbox.schedule` in the same transaction, using the order ID as key. Its `@OutboxHandler` sends to Kafka with that same key and waits for the send result. Do not leave both paths publishing to Kafka.
 
-**Code/demo:** Create and update one order; inspect outbox records and Kafka events. Use the slide to explain the cross-instance ordering guarantee unless a two-instance test has been rehearsed. For this intermediate step, prepare Kafka-format Avro bytes using the registry-dependent serializer *inside* the transaction; the handler sends those already-serialized bytes with a producer configured with `ByteArraySerializer`. This intentionally exposes our next problem.
+**Code/demo:** Create and update one order; inspect outbox records and Kafka events. Use the slide to explain the cross-instance ordering guarantee unless a two-instance test has been rehearsed. This step prepares Kafka-format Avro bytes using the registry-dependent serializer *inside* the transaction; the handler sends those bytes with `ByteArraySerializer`.
 
 **Franke:** "So the outbox key tells the relay what must stay in order; the same Kafka key keeps those events in one partition. But we now prepare the bytes while saving the order. What does that depend on?"
 
@@ -110,7 +110,7 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Franke:** "What happens if Schema Registry is down? Don't tell me customers cannot place orders again."
 
-**Code/demo:** Stop Schema Registry and POST a fresh order. Show the failed request and the missing order and outbox record. The serializer may cache schema IDs; restart the app to clear the cache before this demo, or use a new schema. If this intermediate serializer is not implemented, use the slide rather than claiming the demo proves it.
+**Code/demo:** On `4-namastack`, stop Schema Registry, restart the app to clear cached schema IDs, and POST a fresh order. Show the failed request and the missing order and outbox record. Start the registry again before moving on.
 
 **Tom:** "That is exactly what happens. We fixed the two writes and the ordering, but made Schema Registry a dependency of placing an order."
 
@@ -122,9 +122,9 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Tom:** "Yes. This is what our services do now. We map the domain event and encode it as plain Avro binary in the transaction. We save the bytes, schema and topic in the outbox, with the order ID as key. No registry call happens while saving the order."
 
-**Code to add:** Replace the transaction-time `KafkaAvroSerializer` call with a small `KafkaOutboxMessage` containing the topic, plain Avro bytes and the schema from the generated record. Keep `Outbox.schedule` in the order transaction. In `@OutboxHandler`, decode the bytes with the saved schema, pass the record to `KafkaTemplate` configured with `KafkaAvroSerializer`, and wait for the send result. The handler now uses Schema Registry and retries if it is unavailable. Do not send plain binary bytes directly to consumers expecting Confluent's wire format.
+**Reference:** `5-embedded-schema` replaces the transaction-time `KafkaAvroSerializer` call with a `KafkaOutboxMessage` containing the topic, plain Avro bytes and the schema from the generated record. `Outbox.schedule` stays in the order transaction. Its `@OutboxHandler` decodes the bytes with the saved schema, passes the record to `KafkaTemplate` configured with `KafkaAvroSerializer`, and waits for the send result. The handler now uses Schema Registry and retries if it is unavailable. Do not send plain binary bytes directly to consumers expecting Confluent's wire format.
 
-**Code/demo:** With a fresh app instance, stop Schema Registry. POST an order and run both address updates. Show the committed order and pending outbox items, then restart the registry and show the three events arriving in order. The order demo needs this implementation before these can be live results; otherwise use the animations.
+**Code/demo:** On `5-embedded-schema`, stop Schema Registry and restart the app. POST an order and run both address updates. Show the committed order and pending outbox items, then restart the registry and show the three events arriving in order. Use the animation if the live demo has not been rehearsed.
 
 **Franke:** "So customers can keep changing orders. The events wait, and only the delivery step needs Schema Registry. And consumers see the same Kafka format as before."
 
