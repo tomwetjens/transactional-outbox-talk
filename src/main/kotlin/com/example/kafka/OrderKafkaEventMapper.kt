@@ -6,16 +6,9 @@ import com.example.domain.OrderCreatedEvent
 import com.example.domain.OrderDeletedEvent
 import com.example.domain.OrderEvent
 import com.example.domain.OrderUpdatedEvent
-import io.confluent.kafka.serializers.KafkaAvroSerializer
 import java.time.Instant
 
-class OrderKafkaEventMapper(
-    schemaRegistryUrl: String,
-) {
-    private val serializer = KafkaAvroSerializer().apply {
-        configure(mapOf("schema.registry.url" to schemaRegistryUrl), false)
-    }
-
+class OrderKafkaEventMapper {
     fun map(event: OrderEvent): KafkaOutboxMessage {
         val record = OrderKafkaEvent.newBuilder()
             .setType(
@@ -32,7 +25,6 @@ class OrderKafkaEventMapper(
             .build()
 
         val topic = "orders"
-        val bytes = serializer.serialize(topic, record)
-        return KafkaOutboxMessage(topic, bytes)
+        return KafkaOutboxMessage.of(record, topic)
     }
 }

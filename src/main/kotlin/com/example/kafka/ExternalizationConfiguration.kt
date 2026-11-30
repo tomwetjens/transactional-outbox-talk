@@ -3,7 +3,6 @@ package com.example.kafka
 import com.example.domain.OrderEvent
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
-import org.springframework.core.env.Environment
 import org.springframework.modulith.events.EventExternalizationConfiguration
 import org.springframework.modulith.events.RoutingTarget
 
@@ -11,7 +10,7 @@ import org.springframework.modulith.events.RoutingTarget
 class ExternalizationConfiguration {
 
     @Bean
-    fun orderEventExternalization(environment: Environment): EventExternalizationConfiguration =
+    fun orderEventExternalization(): EventExternalizationConfiguration =
         EventExternalizationConfiguration.externalizing()
             .selectByType(OrderEvent::class.java)
             .route(OrderEvent::class.java) { event ->
@@ -19,7 +18,7 @@ class ExternalizationConfiguration {
             }
             .mapping(
                 OrderEvent::class.java,
-                OrderKafkaEventMapper(environment.getRequiredProperty("spring.kafka.properties.schema.registry.url"))::map,
+                OrderKafkaEventMapper()::map,
             )
             .build()
 }

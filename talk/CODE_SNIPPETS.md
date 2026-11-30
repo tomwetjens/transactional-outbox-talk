@@ -411,4 +411,4 @@ spring:
 
 The order transaction now stores plain Avro bytes and the schema without calling Schema Registry. The handler resolves the schema ID at delivery, so Kafka still receives Confluent wire-format Avro.
 
-This simple demo assumes no pending branch-4 records when switching to branch 5. In production, a temporary legacy handler or migration may be needed until those records have been delivered.
+This simple demo assumes no pending branch-4 records when switching to branch 5. In production, a temporary legacy handler or migration may be needed until those records have been delivered. Retry is capped at 1000 attempts with a one-minute backoff cap; exceptionally long outages still require inspection.
