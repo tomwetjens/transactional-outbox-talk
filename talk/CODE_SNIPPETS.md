@@ -223,11 +223,13 @@ ShedLock coordinates the scheduled republisher across instances, but it does not
 Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
 
 - **Keep:** The Spring Modulith BOM and JDBC starter. Remove the `spring-modulith-events-kafka` transport and both ShedLock dependencies.
-- **Add:** The Modulith Namastack starter under `<dependencies>`; it brings Namastack's JDBC starter at version 1.7.3. Also add the Namastack API as a compile dependency for the custom handler (the starter's transitive runtime dependency is not on the compile classpath):
+- **Add:** The `namastack.version` property under `<properties>`, then the Modulith Namastack starter and Namastack API under `<dependencies>`. The starter brings Namastack's JDBC starter at version 1.7.3; its transitive API dependency is runtime-only, so the custom handler needs the API on the compile classpath:
 
 ```xml
 <namastack.version>1.7.3</namastack.version>
+```
 
+```xml
 <dependency>
     <groupId>org.springframework.modulith</groupId>
     <artifactId>spring-modulith-starter-namastack</artifactId>
@@ -344,7 +346,22 @@ The Modulith starter schedules only selected events in Namastack's JDBC outbox w
 
 Starting from the starter-based branch 4, keep the outbox topic, order-ID key, retry settings and `V2__shedlock.sql`. No dependency changes are needed.
 
-- **Remove:** The `KafkaAvroSerializer` field and registry URL constructor parameter from `OrderKafkaEventMapper`.
+- **Change:** The `ExternalizationConfiguration` bean method to take no `Environment` parameter, and replace its mapping with `OrderKafkaEventMapper()::map`. Keep its event selection and order-ID routing:
+
+```kotlin
+fun orderEventExternalization(): EventExternalizationConfiguration =
+```
+
+```kotlin
+.mapping(OrderEvent::class.java, OrderKafkaEventMapper()::map)
+```
+
+- **Remove:** The `KafkaAvroSerializer` field and registry URL constructor parameter from `OrderKafkaEventMapper`; its class header becomes:
+
+```kotlin
+class OrderKafkaEventMapper {
+```
+
 - **Replace:** Its `serializer.serialize(...)` and return statement after building the same `OrderKafkaEvent`:
 
 ```kotlin
