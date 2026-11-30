@@ -34,3 +34,10 @@ spring:
     hibernate:
       # Flyway owns the schema; fail on startup if entities and migrations drift apart
       ddl-auto: validate
+
+namastack:
+  outbox:
+    retry:
+      max-retries: 1000
+      exponential:
+        max-delay: 1m
