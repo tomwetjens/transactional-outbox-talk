@@ -12,12 +12,11 @@ import java.io.ByteArrayOutputStream
 class KafkaOutboxMessage(
     val topicName: String,
     val event: ByteArray,
-    val schema: String? = null,
+    val schema: String,
 ) {
     fun decode(): GenericRecord {
-        val savedSchema = requireNotNull(schema) { "Outbox message has no embedded schema" }
         val decoder = DecoderFactory.get().binaryDecoder(event, null)
-        val record = GenericDatumReader<GenericRecord>(Schema.Parser().parse(savedSchema)).read(null, decoder)
+        val record = GenericDatumReader<GenericRecord>(Schema.Parser().parse(schema)).read(null, decoder)
         require(decoder.isEnd) { "Encoded record has trailing bytes" }
         return record
     }

@@ -4,14 +4,10 @@ import com.example.avro.OrderKafkaEvent
 import com.example.avro.OrderKafkaEventType
 import io.confluent.kafka.serializers.KafkaAvroDeserializer
 import io.confluent.kafka.serializers.KafkaAvroSerializer
-import io.namastack.outbox.JacksonOutboxPayloadSerializer
 import org.apache.avro.generic.GenericRecord
 import org.junit.jupiter.api.Test
-import tools.jackson.databind.json.JsonMapper
 import java.time.Instant
-import java.util.Base64
 import java.util.UUID
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 
@@ -55,15 +51,4 @@ class KafkaOutboxMessageTest {
         }
     }
 
-    @Test
-    fun `retains branch 4 wire bytes for pending legacy outbox records`() {
-        val bytes = byteArrayOf(0, 0, 0, 0, 1, 42)
-        val savedPayload = """{"topicName":"orders","event":"${Base64.getEncoder().encodeToString(bytes)}"}"""
-        val serializer = JacksonOutboxPayloadSerializer(JsonMapper.builder().build())
-        val message = serializer.deserialize(savedPayload, KafkaOutboxMessage::class.java)
-
-        assertEquals(null, message.schema)
-        assertContentEquals(bytes, message.event)
-        assertFailsWith<IllegalArgumentException> { message.decode() }
-    }
 }
