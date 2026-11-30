@@ -222,22 +222,24 @@ ShedLock coordinates the scheduled republisher across instances, but it does not
 
 Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
 
-- **Remove:** The Spring Modulith BOM, its version property and dependencies, and both ShedLock dependencies.
-- **Add:** The `namastack.version` property under `<properties>` and the JDBC starter under `<dependencies>`:
+- **Keep:** The Spring Modulith BOM and JDBC starter. Remove the `spring-modulith-events-kafka` transport and both ShedLock dependencies.
+- **Add:** The Modulith Namastack starter under `<dependencies>`; it brings Namastack's JDBC starter at version 1.7.3. Also add the Namastack API as a compile dependency for the custom handler (the starter's transitive runtime dependency is not on the compile classpath):
 
 ```xml
 <namastack.version>1.7.3</namastack.version>
-```
 
-```xml
+<dependency>
+    <groupId>org.springframework.modulith</groupId>
+    <artifactId>spring-modulith-starter-namastack</artifactId>
+</dependency>
 <dependency>
     <groupId>io.namastack</groupId>
-    <artifactId>namastack-outbox-starter-jdbc</artifactId>
+    <artifactId>namastack-outbox-api</artifactId>
     <version>${namastack.version}</version>
 </dependency>
 ```
 
-- **Remove:** `spring.modulith.events` and the `org.springframework.modulith.events` log level from `application.yaml`.
+- **Keep:** Modulith's JDBC schema initialization and event log level. Enable outbox externalization in `application.yaml`.
 - **Change:** The Kafka producer's value serializer to `ByteArraySerializer`; leave the schema registry URL for the transaction-time Avro serializer.
 - **Add:** Namastack retry settings (the relay's default three retries are too few for the outage demo):
 
@@ -246,6 +248,10 @@ spring:
   kafka:
     producer:
       value-serializer: org.apache.kafka.common.serialization.ByteArraySerializer
+  modulith:
+    events:
+      externalization:
+        mode: outbox
 
 namastack:
   outbox:
@@ -255,22 +261,26 @@ namastack:
         max-delay: 1m
 ```
 
-- **Delete:** `AutoRepublisher.kt` and `ExternalizationConfiguration.kt`; Namastack replaces both.
+- **Delete:** `AutoRepublisher.kt`; Namastack replaces the scheduled Modulith replay.
 - **Remove:** `@EnableScheduling`, `@EnableSchedulerLock`, and the `lockProvider` bean from `ExampleApplication`.
 - **Keep:** `V2__shedlock.sql` for Flyway validation on databases already migrated on branch 3.1.
-- **Keep:** The `OrderEvent` declarations; do not restore `OrderEventProducer`.
+- **Keep:** `OrderService` publishing `OrderEvent` through `ApplicationEventPublisher` in its existing transaction. Do not restore `OrderEventProducer`.
 
-In `OrderService`, replace its `ApplicationEventPublisher` constructor dependency with:
-
-```kotlin
-private val orderOutboxPublisher: OrderOutboxPublisher,
-```
-
-Inside the existing `@Transactional` methods, replace the two `publishEvent` calls:
+Replace the mapping in `ExternalizationConfiguration.kt` with one that retains the order-ID outbox key and maps events to the message stored by Namastack:
 
 ```kotlin
-orderOutboxPublisher.publish(OrderCreatedEvent(order))
-orderOutboxPublisher.publish(OrderUpdatedEvent(order))
+@Bean
+fun orderEventExternalization(environment: Environment): EventExternalizationConfiguration =
+    EventExternalizationConfiguration.externalizing()
+        .selectByType(OrderEvent::class.java)
+        .route(OrderEvent::class.java) { event ->
+            RoutingTarget.forTarget("orders").andKey(event.order.id.toString())
+        }
+        .mapping(
+            OrderEvent::class.java,
+            OrderKafkaEventMapper(environment.getRequiredProperty("spring.kafka.properties.schema.registry.url"))::map,
+        )
+        .build()
 ```
 
 Add `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` (package `com.example.kafka`; imports omitted):
@@ -282,19 +292,17 @@ data class KafkaOutboxMessage(
 )
 ```
 
-Add `src/main/kotlin/com/example/kafka/OrderOutboxPublisher.kt` (imports omitted):
+Add `src/main/kotlin/com/example/kafka/OrderKafkaEventMapper.kt` (imports omitted):
 
 ```kotlin
-@Component
-class OrderOutboxPublisher(
-    private val outbox: Outbox,
-    @Value("\${spring.kafka.properties.schema.registry.url}") schemaRegistryUrl: String,
+class OrderKafkaEventMapper(
+    schemaRegistryUrl: String,
 ) {
     private val serializer = KafkaAvroSerializer().apply {
         configure(mapOf("schema.registry.url" to schemaRegistryUrl), false)
     }
 
-    fun publish(event: OrderEvent) {
+    fun map(event: OrderEvent): KafkaOutboxMessage {
         val record = OrderKafkaEvent.newBuilder()
             .setType(
                 when (event) {
@@ -311,7 +319,7 @@ class OrderOutboxPublisher(
 
         val topic = "orders"
         val bytes = serializer.serialize(topic, record)
-        outbox.schedule(KafkaOutboxMessage(topic, bytes), event.order.id.toString())
+        return KafkaOutboxMessage(topic, bytes)
     }
 }
 ```
@@ -330,17 +338,17 @@ class KafkaOutboxHandler(
 }
 ```
 
-Namastack initializes its JDBC outbox tables on startup. This step deliberately serializes through Schema Registry *inside* the order transaction; a fresh app cannot save a new order while the registry is unavailable. Cached schema IDs can mask this failure. Retries are capped at 1000 with a one-minute backoff cap, not unlimited.
+The Modulith starter schedules only selected events in Namastack's JDBC outbox within the order transaction; the custom handler is the sole Kafka delivery path. Do not add `spring-modulith-events-kafka`, which registers another outbox handler and cannot route the mapped message. This step deliberately serializes through Schema Registry *inside* the order transaction; a fresh app cannot save a new order while the registry is unavailable. Cached schema IDs can mask this failure. Retries are capped at 1000 with a one-minute backoff cap, not unlimited.
 
 ## 5: Embedded Schema
 
-Starting from `4-namastack`, keep the outbox topic, order-ID key, retry settings and `V2__shedlock.sql`. No dependency changes are needed.
+Starting from the starter-based branch 4, keep the outbox topic, order-ID key, retry settings and `V2__shedlock.sql`. No dependency changes are needed.
 
-- **Remove:** The `KafkaAvroSerializer` field and registry URL constructor parameter from `OrderOutboxPublisher`.
-- **Replace:** Its `serializer.serialize(...)` and `outbox.schedule(...)` lines after building the same `OrderKafkaEvent`:
+- **Remove:** The `KafkaAvroSerializer` field and registry URL constructor parameter from `OrderKafkaEventMapper`.
+- **Replace:** Its `serializer.serialize(...)` and return statement after building the same `OrderKafkaEvent`:
 
 ```kotlin
-outbox.schedule(KafkaOutboxMessage.of(record, topic), event.order.id.toString())
+return KafkaOutboxMessage.of(record, topic)
 ```
 
 Replace `src/main/kotlin/com/example/kafka/KafkaOutboxMessage.kt` with this payload (package `com.example.kafka`; imports omitted):

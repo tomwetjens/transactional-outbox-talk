@@ -1,8 +1,8 @@
 package com.example.domain
 
 import com.example.persistence.OrderRepository
-import com.example.kafka.OrderOutboxPublisher
 import org.slf4j.LoggerFactory
+import org.springframework.context.ApplicationEventPublisher
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.util.UUID
@@ -12,7 +12,7 @@ private val logger = LoggerFactory.getLogger(OrderService::class.java)
 @Service
 class OrderService(
     private val orderRepository: OrderRepository,
-    private val orderOutboxPublisher: OrderOutboxPublisher,
+    private val applicationEventPublisher: ApplicationEventPublisher,
 ) {
 
     @Transactional
@@ -21,7 +21,7 @@ class OrderService(
 
         orderRepository.save(order)
 
-        orderOutboxPublisher.publish(OrderCreatedEvent(order))
+        applicationEventPublisher.publishEvent(OrderCreatedEvent(order))
     }
 
     @Transactional
@@ -33,7 +33,7 @@ class OrderService(
 
         orderRepository.save(order)
 
-        orderOutboxPublisher.publish(OrderUpdatedEvent(order))
+        applicationEventPublisher.publishEvent(OrderUpdatedEvent(order))
     }
 
 }

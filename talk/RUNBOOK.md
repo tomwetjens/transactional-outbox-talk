@@ -96,7 +96,7 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Tom:** "We schedule both events with the same outbox key: their order ID. Namastack finishes one event for that key before processing the next. Other keys can move in parallel."
 
-**Reference:** `4-namastack` replaces Spring Modulith publication and replay with **one** direct Namastack path. While saving an order or address update, it maps the event to `OrderKafkaEvent` and calls `Outbox.schedule` in the same transaction, using the order ID as key. Its `@OutboxHandler` sends to Kafka with that same key and waits for the send result. Do not leave both paths publishing to Kafka.
+**Reference:** `4-namastack` builds on 3.1: `OrderService` still publishes application events, but Spring Modulith's Namastack starter records their mapped Kafka-format bytes in the outbox in the same transaction, keyed by order ID. The custom `@OutboxHandler` sends those bytes to Kafka and waits for the send result. The built-in Modulith Kafka transport is not installed here because it would add another handler and cannot recover the topic from the mapped outbox message. The scheduled Modulith republisher is removed; Namastack handles retries.
 
 **Code/demo:** Create and update one order; inspect outbox records and Kafka events. Use the slide to explain the cross-instance ordering guarantee unless a two-instance test has been rehearsed. This step prepares Kafka-format Avro bytes using the registry-dependent serializer *inside* the transaction; the handler sends those bytes with `ByteArraySerializer`.
 
@@ -122,7 +122,7 @@ Start with the unmodified order application on `main`. Tom drives the editor. Fr
 
 **Tom:** "Yes. This is what our services do now. We map the domain event and encode it as plain Avro binary in the transaction. We save the bytes, schema and topic in the outbox, with the order ID as key. No registry call happens while saving the order."
 
-**Reference:** `5-embedded-schema` replaces the transaction-time `KafkaAvroSerializer` call with a `KafkaOutboxMessage` containing the topic, plain Avro bytes and the schema from the generated record. `Outbox.schedule` stays in the order transaction. Its `@OutboxHandler` decodes the bytes with the saved schema, passes the record to `KafkaTemplate` configured with `KafkaAvroSerializer`, and waits for the send result. The handler now uses Schema Registry and retries if it is unavailable. Do not send plain binary bytes directly to consumers expecting Confluent's wire format.
+**Reference:** `5-embedded-schema` builds on branch 4's Modulith-to-Namastack path. It replaces the transaction-time `KafkaAvroSerializer` call with a `KafkaOutboxMessage` containing the topic, plain Avro bytes and the schema from the generated record. Its `@OutboxHandler` decodes the bytes with the saved schema, passes the record to `KafkaTemplate` configured with `KafkaAvroSerializer`, and waits for the send result. The handler now uses Schema Registry and retries if it is unavailable. Do not send plain binary bytes directly to consumers expecting Confluent's wire format.
 
 **Code/demo:** On `5-embedded-schema`, stop Schema Registry and restart the app. POST an order and run both address updates. Show the committed order and pending outbox items, then restart the registry and show the three events arriving in order. Use the animation if the live demo has not been rehearsed.
 
