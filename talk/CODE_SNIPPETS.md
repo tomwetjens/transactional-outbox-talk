@@ -80,7 +80,8 @@ data class OrderUpdatedEvent(override val order: Order) : OrderEvent
 data class OrderDeletedEvent(override val order: Order) : OrderEvent
 ```
 
-Delete `src/main/kotlin/com/example/kafka/OrderEventProducer.kt` so the custom listener does not publish the same event a second time. Add `src/main/kotlin/com/example/kafka/ExternalizationConfiguration.kt` (package `com.example.kafka`; imports omitted):
+- **Delete:** `src/main/kotlin/com/example/kafka/OrderEventProducer.kt` to avoid publishing each event twice.
+- **Add:** `src/main/kotlin/com/example/kafka/ExternalizationConfiguration.kt` (package `com.example.kafka`; imports omitted):
 
 ```kotlin
 @Configuration
@@ -112,7 +113,9 @@ class ExternalizationConfiguration {
 }
 ```
 
-The configuration selects the events directly; no `@Externalized` annotations are needed. In `src/main/resources/application.yaml`, add the log level under `logging.level` and disable JSON under `spring.modulith.events`:
+- **Do not add:** `@Externalized` annotations; the configuration selects the events directly.
+
+In `src/main/resources/application.yaml`, add the log level under `logging.level` and disable JSON under `spring.modulith.events`:
 
 ```yaml
 logging:
@@ -210,11 +213,18 @@ CREATE TABLE shedlock
 );
 ```
 
-Remove `spring.modulith.events.republish-outstanding-events-on-restart` from `application.yaml` so replay uses the scheduled job. The existing Compose setup supplies the datasource connection; do not add credentials to the YAML. ShedLock coordinates the scheduled republisher across instances, but it does not order live externalization by order ID. The 60-second lease must exceed the job's runtime to avoid overlapping executions.
+- **Remove:** `spring.modulith.events.republish-outstanding-events-on-restart` from `application.yaml` so replay uses the scheduled job.
+- **Keep:** The existing Compose datasource connection; do not add credentials to the YAML.
+
+ShedLock coordinates the scheduled republisher across instances, but it does not order live externalization by order ID. The 60-second lease must exceed the job's runtime to avoid overlapping executions.
 
 ## 4: Namastack Outbox
 
-Starting from `3.1-spring-modulith-republish-shedlock`, keep the JDBC starter and the runtime Kafka externalizer in `pom.xml`, remove both ShedLock dependencies, and add the Namastack starter. The JDBC starter also supplies Modulith's event-publication registry; removing it causes startup to fail with a missing `EventPublicationRegistry`:
+Starting from `3.1-spring-modulith-republish-shedlock`, update `pom.xml`:
+
+- **Keep:** `spring-modulith-starter-jdbc` and the runtime `spring-modulith-events-kafka`. The JDBC starter supplies the `EventPublicationRegistry` required at startup.
+- **Remove:** Both ShedLock dependencies.
+- **Add:** The Namastack starter:
 
 ```xml
 <dependency>
@@ -223,13 +233,22 @@ Starting from `3.1-spring-modulith-republish-shedlock`, keep the JDBC starter an
 </dependency>
 ```
 
-In `src/main/resources/application.yaml`, keep the existing JDBC settings and add the outbox mode under `spring.modulith.events`:
+In `src/main/resources/application.yaml`:
+
+- **Keep:** The existing `spring.modulith.events.jdbc` settings.
+- **Add:** The outbox mode under `spring.modulith.events`:
 
 ```yaml
       externalization:
         mode: outbox
 ```
 
-Delete `src/main/kotlin/com/example/kafka/AutoRepublisher.kt` and remove `@EnableScheduling`, `@EnableSchedulerLock`, and the `lockProvider` bean from `ExampleApplication`; Namastack handles outbox processing and retries. Keep `V2__shedlock.sql` so databases migrated on branch 3.1 continue to pass Flyway validation. Keep the `OrderEvent` declarations, `ExternalizationConfiguration` bean, Kafka topic/key routing, Avro mapping, and `spring.modulith.events.kafka.enable-json: false` from branch 2. Do **not** restore `OrderEventProducer` or add `@Externalized` annotations: the configuration already selects all three events and publishes through one path.
+Then update the application:
+
+- **Delete:** `src/main/kotlin/com/example/kafka/AutoRepublisher.kt`; Namastack handles outbox processing and retries.
+- **Remove:** `@EnableScheduling`, `@EnableSchedulerLock`, and the `lockProvider` bean from `ExampleApplication`.
+- **Keep:** `V2__shedlock.sql` so databases migrated on branch 3.1 still pass Flyway validation.
+- **Keep:** The `OrderEvent` declarations, `ExternalizationConfiguration` bean, Kafka topic/key routing, Avro mapping, and `spring.modulith.events.kafka.enable-json: false` from branch 2.
+- **Do not restore:** `OrderEventProducer` or `@Externalized` annotations; the configuration already selects all three events and publishes through one path.
 
 ## Next: Embedded Schema
