@@ -6,7 +6,6 @@
 
 @ApplicationModuleListener
 
-
 @Externalized("orders:#{order.id}")
 
 we need mapping to Avro:
@@ -26,8 +25,6 @@ e.g. using Shedlock
 con: performance, throughput
 
 this gives a correct working solution
-
-
 
 3. Namastack Outbox
 

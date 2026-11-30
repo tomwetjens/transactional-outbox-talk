@@ -42,3 +42,4 @@ spring:
           enabled: true
       kafka:
         enable-json: false
+      republish-outstanding-events-on-restart: true
