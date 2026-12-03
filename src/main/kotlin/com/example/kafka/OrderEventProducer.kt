@@ -4,6 +4,7 @@ import com.example.avro.OrderKafkaEvent
 import com.example.avro.OrderKafkaEventType
 import com.example.domain.OrderCreatedEvent
 import com.example.domain.OrderDeletedEvent
+import com.example.domain.OrderEvent
 import com.example.domain.OrderUpdatedEvent
 import org.slf4j.LoggerFactory
 import org.springframework.context.event.EventListener
@@ -21,40 +22,20 @@ class OrderEventProducer(
 
     private fun send(kafkaEvent: OrderKafkaEvent) {
         logger.info("Producing Kafka event: $kafkaEvent")
-        kafkaTemplate.send("orders", kafkaEvent.orderId.toString(),kafkaEvent)
+        kafkaTemplate.send("orders", kafkaEvent.orderId.toString(), kafkaEvent)
     }
 
     @EventListener
-    fun onCreated(event: OrderCreatedEvent) {
+    fun onOrderEvent(event: OrderEvent) {
         send(
             OrderKafkaEvent.newBuilder()
-                .setType(OrderKafkaEventType.CREATED)
-                .setOrderId(event.order.id)
-                .setStatus(event.order.status.name)
-                .setShippingAddress(event.order.shippingAddress)
-                .setTimestamp(Instant.now())
-                .build()
-        )
-    }
-
-    @EventListener
-    fun onUpdated(event: OrderUpdatedEvent) {
-        send(
-            OrderKafkaEvent.newBuilder()
-                .setType(OrderKafkaEventType.UPDATED)
-                .setOrderId(event.order.id)
-                .setStatus(event.order.status.name)
-                .setShippingAddress(event.order.shippingAddress)
-                .setTimestamp(Instant.now())
-                .build()
-        )
-    }
-
-    @EventListener
-    fun onDeleted(event: OrderDeletedEvent) {
-        send(
-            OrderKafkaEvent.newBuilder()
-                .setType(OrderKafkaEventType.DELETED)
+                .setType(
+                    when (event) {
+                        is OrderCreatedEvent -> OrderKafkaEventType.CREATED
+                        is OrderUpdatedEvent -> OrderKafkaEventType.UPDATED
+                        is OrderDeletedEvent -> OrderKafkaEventType.DELETED
+                    }
+                )
                 .setOrderId(event.order.id)
                 .setStatus(event.order.status.name)
                 .setShippingAddress(event.order.shippingAddress)
