@@ -261,7 +261,7 @@ const cover = (id, title) => ({ cover: id, title, caption: '', verdict: [ok, '']
 const STATES = [
   cover('intro', 'Transactional Outbox'),
 
-  { step: 1, title: 'Dual write',
+  { step: 1, title: 'Demo application',
     caption: 'A customer places an order. placeOrder() saves it, then OrderEventProducer sends OrderCreated to Kafka, and Invoicing sends the invoice. Two systems, two writes, no shared transaction.',
     verdict: [ok, 'Works while everything is up'],
     nodes: { ...S1, bDb: { text: 'order saved', tone: ok, reveal: 1 }, bConsumer: { text: 'invoice sent', tone: ok, reveal: 1 } },
