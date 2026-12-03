@@ -26,7 +26,7 @@ class OrderEventProducer(
         kafkaTemplate.send("orders", kafkaEvent.orderId.toString(), kafkaEvent)
     }
 
-    @EventListener
+    @ApplicationModuleListener
     fun onOrderEvent(event: OrderEvent) {
         send(
             OrderKafkaEvent.newBuilder()
